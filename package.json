@@ -1,11 +1,10 @@
 {
   "name": "auth0-axi",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "AXI CLI for Auth0: failed logins grouped by cause with the Action's reason inline, one login's story, and callback vs web-origin gaps. Read-only, personal data never printed, token-efficient TOON",
   "type": "module",
   "license": "MIT",
   "author": "Or Rubin",
-  "private": true,
   "repository": {
     "type": "git",
     "url": "https://github.com/orubin/auth0-axi.git"
