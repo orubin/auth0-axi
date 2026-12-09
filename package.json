@@ -1,6 +1,6 @@
 {
   "name": "auth0-axi",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "description": "AXI CLI for Auth0: failed logins grouped by cause with the Action's reason inline, one login's story, and callback vs web-origin gaps. Read-only, personal data never printed, token-efficient TOON",
   "type": "module",
   "license": "MIT",

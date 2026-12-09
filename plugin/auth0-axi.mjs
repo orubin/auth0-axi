@@ -21,7 +21,7 @@ var VERSION;
 var init_version = __esm({
   "src/version.ts"() {
     "use strict";
-    VERSION = "0.1.0";
+    VERSION = "0.1.2";
   }
 });
 
@@ -1579,15 +1579,15 @@ function actionReason(runs) {
     if (r.error) return `${r.action}: ${r.error}${ran}`;
     const lines = r.lines.filter((l) => !RETRY.test(l));
     let d = -1;
-    for (let i = lines.length - 1; i >= 0 && d < 0; i -= 1) if (DECISION.test(lines[i])) d = i;
+    for (let i = lines.length - 1; i >= 0 && d < 0; i -= 1) if (decides(lines[i])) d = i;
     let cause = -1;
-    for (let i = (d < 0 ? lines.length : d) - 1; i >= 0 && cause < 0; i -= 1) if (TELLING.test(lines[i]) && !DECISION.test(lines[i])) cause = i;
+    for (let i = (d < 0 ? lines.length : d) - 1; i >= 0 && cause < 0; i -= 1) if (TELLING.test(lines[i]) && !DECISION.test(lines[i]) && !NEGATED.test(lines[i])) cause = i;
     if (d >= 0) return `${r.action}: ${cause >= 0 ? `${lines[cause]} -> ` : ""}${lines[d]}${ran}`;
     if (cause >= 0) return `${r.action}: ${lines[cause]}${ran}`;
   }
   return "";
 }
-var TYPES, FAIL_TYPES, LOG_FIELDS, TELLING, DECISION, RETRY;
+var TYPES, FAIL_TYPES, LOG_FIELDS, TELLING, DECISION, NEGATED, decides, RETRY;
 var init_events = __esm({
   "src/events.ts"() {
     "use strict";
@@ -1634,6 +1634,8 @@ var init_events = __esm({
     LOG_FIELDS = "log_id,date,type,description,client_name,connection,organization_name,user_id,details";
     TELLING = /\b(denied|deny|failed|fail|error|timeout|timed out|refused|unauthori[sz]ed|forbidden|not found|invalid|exception)\b|\b(?:status|returned|http|code)\s*:?\s*[45]\d\d\b/i;
     DECISION = /\b(denied|deny|blocked|rejected|refused|forbidden|not allowed)\b/i;
+    NEGATED = /\b(no|not|without|never)\s+(\w+\s+)?(denied|deny|blocked|rejected|refused|forbidden)\b/i;
+    decides = (l) => DECISION.test(l) && !NEGATED.test(l);
     RETRY = /\b(retry|retrying|will retry|trying again|attempt \d+ of \d+)\b/i;
   }
 });
@@ -1742,7 +1744,7 @@ function again(command, args, flag, value) {
 function checkedQuery(q) {
   if (q === void 0) return void 0;
   let depth = 0;
-  for (const ch of q.replace(/"(?:[^"\\]|\\.)*"/g, "")) {
+  for (const ch of q.replace(/\\./g, "").replace(/"[^"]*"/g, "")) {
     if (ch === "(") depth += 1;
     if (ch === ")") depth -= 1;
     if (depth < 0) break;
@@ -1808,7 +1810,7 @@ async function failures(args) {
   const reasons = /* @__PURE__ */ new Map();
   let budget = ACTION_LOOKUPS;
   for (const g of sorted) {
-    const runs = g.withActions.filter((r) => /^(login failed|code exchange failed)$/.test(r.what)).sort((a, b) => b.time.localeCompare(a.time));
+    const runs = [...g.withActions].sort((a, b) => b.time.localeCompare(a.time));
     if (!runs.length) continue;
     if (budget <= 0) {
       reasons.set(g.cause, `(${runs.length} Action ${runs.length === 1 ? "run" : "runs"} not read: run \`${cmd()} login ${runs[0].id}\`)`);
@@ -2006,6 +2008,8 @@ async function search(args) {
   const bad = types?.find((t) => !/^[a-z_]+$/.test(t));
   if (bad) throw new AxiError(`--type "${bad}" is not an event type code`, "VALIDATION_ERROR", [`Codes look like fp, f, fsa, s, slo: run \`${cmd()} search --help\``]);
   const extra = checkedQuery(str(p, "q"));
+  const by = str(p, "count-by");
+  if (by !== void 0 && !COUNT_KEYS[by]) throw new AxiError(`--count-by "${by}" is not one of: ${Object.keys(COUNT_KEYS).join(", ")}`, "VALIDATION_ERROR", [`Example: ${cmd()} search --since 24h --type s --count-by org`]);
   const q = windowQuery(w, [types?.length ? typesQuery(types) : "", extra ? `(${extra})` : ""].filter(Boolean).join(" AND "));
   const { logs, capped } = await fetchLogs(q);
   const grep = str(p, "grep")?.toLowerCase();
@@ -2013,7 +2017,6 @@ async function search(args) {
   const full = bool(p, "full");
   const hits = logs.filter((e) => matches(e.organization_name ?? "-", str(p, "org"))).filter((e) => !grep || `${e.description ?? ""} ${JSON.stringify(e.details?.error ?? "")}`.toLowerCase().includes(grep));
   const limit = num(p, "limit", 50);
-  const by = str(p, "count-by");
   if (by !== void 0) return countBy(by, hits, capped, w, args, limit);
   const rows = hits.slice(0, limit).map((e) => {
     const r = toRecord(e, raw);

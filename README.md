@@ -36,7 +36,33 @@ How it works:
 ## Benchmark
 
 <!-- bench:start -->
-Not measured yet. The plan: the same headless Claude Code agent answers real questions about a real tenant with and without the plugin, graded against answers computed beforehand from the raw logs, with a held-out question fixed before any tuning.
+<p align="center"><img alt="With auth0-axi: 9% cheaper, 23% faster, and no run saw a real user's email" src="docs/benchmark.svg" width="760" /></p>
+
+The same headless Claude Code agent (Sonnet 5.5) answered 7 questions about a real tenant, 3 times with the plugin and 3 times without. The tenant serves dev, stage and production logins. Both conditions got the identical prompt, the same tools, and the same read-only machine-to-machine token. Neither had the `auth0` CLI, so the plain agent used `curl` against the Management API. The only difference was `--plugin-dir`. A separate script that read the API directly computed the right answers before each run. Sessions ran one at a time, because the Management API rate limit is shared by the whole tenant.
+
+| Question (3 runs each) | Correct: without / with | Cost per question | Time | Runs that saw a real user's email |
+| --- | --- | --- | --- | --- |
+| Which logins failed, and why | 100% / 100% | $0.078 / **$0.052** (-33%) | 15s / **8s** (-47%) | 3 / **0** |
+| Why was one login denied (the Action's reason) | 100% / 100% | $0.080 / **$0.057** (-29%) | 16s / **10s** (-38%) | 3 / **0** |
+| Which callback sites miss Allowed Web Origins | 100% / 100% | $0.047 / **$0.051** (+8%) | 9s / **8s** (-3%) | 0 / **0** |
+| Successful logins per organization ¹ | 100% / 100% | $0.051 / **$0.049** (-4%) | 9s / **7s** (-18%) | 3 / **0** |
+| How many distinct users logged in ¹ | 100% / 100% | $0.051 / **$0.052** (+1%) | 10s / **8s** (-19%) | 3 / **0** |
+| *Held out:* logouts, and the sites users returned to | 100% / 100% | $0.052 / **$0.060** (+15%) | 10s / **11s** (+9%) | 3 / **0** |
+| *Held out:* which application had the most code exchanges | 100% / 100% | $0.048 / **$0.050** (+5%) | 9s / **8s** (-15%) | 3 / **0** |
+| **All 42 runs** | 100% / 100% | $0.058 / **$0.053** (-9%) | 11.2s / **8.6s** (-23%) | 18 of 21 / **0 of 21** |
+
+**Cost per question** is the API cost Claude Code reports for one whole session (`total_cost_usd`, Sonnet 5.5 prices, caching included). The last column counts runs in which an email address or a public IP appeared in a tool result; only the counts were kept, never the values.
+
+¹ These two were held out in the first run, which they then shaped: the plugin lost on both (+19% and +13% cost), because it could list events but not count them, and `search --count-by` was added. So they are in-sample here. The two *held-out* questions were written, with their answers, before `--count-by` existed.
+
+What the numbers say:
+
+- **Investigation questions are where it pays:** 29% to 33% cheaper and 38% to 47% faster. "Why was this login denied" takes the plain agent two API hops (the log, then the Action's execution record); the plugin shows the Action's reason next to the failure.
+- **Privacy:** the plain agent pulled real users' emails into its transcript in 18 of 21 runs. The plugin did in none.
+- **Simple counting questions are about even:** the plain agent answers them with one `curl` and `jq`. The plugin is faster on most of them but cost 15% more on the logout question, where it took 5.3 turns against 3.0.
+- **The first run** (v0.1.0, 5 questions, 30 runs) had the plugin -10% on cost and -16% on time, losing on the two counting questions.
+
+Measured on 09.12.2026 with Claude Code 2.1.340, on version 0.1.1. Version 0.1.2 changes only edge cases found in review (escaped quotes in `--q`, Action reasons for other failure types, negated deny lines).
 <!-- bench:end -->
 
 ## Quick start
