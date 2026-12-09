@@ -87,6 +87,11 @@ describe("Action runs", () => {
     expect(actionReason(runs)).toBe("Gate: access DENIED: account suspended");
   });
 
+  it("does not read 'no deny rule matched' as the decision", () => {
+    const runs = actionRuns({ results: [{ action_name: "Gate", response: { logs: "profile fetch failed: timeout\nno deny rule matched\n" } }] });
+    expect(actionReason(runs)).toBe("Gate: profile fetch failed: timeout");
+  });
+
   it("with no deciding line, reports the last failure", () => {
     const runs = actionRuns({ results: [{ action_name: "Gate", response: { logs: "cache miss error\nprofile fetch failed: status 502\n" } }] });
     expect(actionReason(runs)).toBe("Gate: profile fetch failed: status 502");

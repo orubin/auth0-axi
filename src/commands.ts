@@ -114,7 +114,8 @@ export function again(command: string, args: string[], flag: string, value: stri
 function checkedQuery(q: string | undefined): string | undefined {
   if (q === undefined) return undefined;
   let depth = 0;
-  for (const ch of q.replace(/"(?:[^"\\]|\\.)*"/g, "")) {
+  // Escaped characters (\" or \( ) are literals in Lucene: drop them first, then quoted phrases.
+  for (const ch of q.replace(/\\./g, "").replace(/"[^"]*"/g, "")) {
     if (ch === "(") depth += 1;
     if (ch === ")") depth -= 1;
     if (depth < 0) break;
@@ -206,7 +207,8 @@ export async function failures(args: string[]): Promise<Out> {
   const reasons = new Map<string, string>();
   let budget = ACTION_LOOKUPS;
   for (const g of sorted) {
-    const runs = g.withActions.filter((r) => /^(login failed|code exchange failed)$/.test(r.what)).sort((a, b) => b.time.localeCompare(a.time));
+    // Any failure an Action took part in, whatever its type.
+    const runs = [...g.withActions].sort((a, b) => b.time.localeCompare(a.time));
     if (!runs.length) continue;
     if (budget <= 0) {
       // Out of lookups: say an Action ran, so "-" never reads as "no Action".
@@ -448,6 +450,8 @@ export async function search(args: string[]): Promise<Out> {
   const bad = types?.find((t) => !/^[a-z_]+$/.test(t));
   if (bad) throw new AxiError(`--type "${bad}" is not an event type code`, "VALIDATION_ERROR", [`Codes look like fp, f, fsa, s, slo: run \`${cmd()} search --help\``]);
   const extra = checkedQuery(str(p, "q"));
+  const by = str(p, "count-by");
+  if (by !== undefined && !COUNT_KEYS[by]) throw new AxiError(`--count-by "${by}" is not one of: ${Object.keys(COUNT_KEYS).join(", ")}`, "VALIDATION_ERROR", [`Example: ${cmd()} search --since 24h --type s --count-by org`]);
   const q = windowQuery(w, [types?.length ? typesQuery(types) : "", extra ? `(${extra})` : ""].filter(Boolean).join(" AND "));
   const { logs, capped } = await fetchLogs(q);
   const grep = str(p, "grep")?.toLowerCase();
@@ -455,7 +459,6 @@ export async function search(args: string[]): Promise<Out> {
   const full = bool(p, "full");
   const hits = logs.filter((e) => matches(e.organization_name ?? "-", str(p, "org"))).filter((e) => !grep || `${e.description ?? ""} ${JSON.stringify(e.details?.error ?? "")}`.toLowerCase().includes(grep));
   const limit = num(p, "limit", 50);
-  const by = str(p, "count-by");
   if (by !== undefined) return countBy(by, hits, capped, w, args, limit);
   const rows = hits.slice(0, limit).map((e) => {
     const r = toRecord(e, raw);

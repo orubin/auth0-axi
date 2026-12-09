@@ -190,9 +190,10 @@ describe("count-by", () => {
     expect(r.out).toMatch(/shop\.example\.com,1/);
   });
 
-  it("refuses an unknown key with exit 2", async () => {
+  it("refuses an unknown key with exit 2, before any request", async () => {
     const r = await run(["search", "--count-by", "email"]);
     expect(r.code).toBe(2);
+    expect(fake!.requests.filter((x) => x.startsWith("GET"))).toHaveLength(0);
     expect(r.out).toContain("is not one of: org, client, connection, type, host, user, day, hour");
   });
 });
@@ -205,6 +206,12 @@ describe("input checks", () => {
     const t = await run(["search", "--type", "fp,f OR x"]);
     expect(t.code).toBe(2);
     expect(fake!.requests).toHaveLength(0);
+  });
+
+  it("treats a backslash-escaped quote as a literal when checking --q", async () => {
+    const r = await run(["search", "--q", '\\"x) OR (y OR \\"z" OR "w']);
+    expect(r.code).toBe(2);
+    expect(r.out).toContain("--q has unbalanced parentheses");
   });
 
   it("accepts parentheses inside quoted values", async () => {
