@@ -25,7 +25,7 @@ var init_version = __esm({
   }
 });
 
-// ../../auth0-axi/node_modules/axi-sdk-js/dist/errors.js
+// node_modules/axi-sdk-js/dist/errors.js
 function exitCodeForError(error) {
   if (error instanceof AxiError && error.code === "VALIDATION_ERROR") {
     return 2;
@@ -34,7 +34,7 @@ function exitCodeForError(error) {
 }
 var AxiError;
 var init_errors = __esm({
-  "../../auth0-axi/node_modules/axi-sdk-js/dist/errors.js"() {
+  "node_modules/axi-sdk-js/dist/errors.js"() {
     AxiError = class extends Error {
       code;
       suggestions;
@@ -48,7 +48,7 @@ var init_errors = __esm({
   }
 });
 
-// ../../auth0-axi/node_modules/@toon-format/toon/dist/index.mjs
+// node_modules/@toon-format/toon/dist/index.mjs
 function escapeString(value) {
   return value.replace(/\\/g, `\\\\`).replace(/"/g, `\\"`).replace(/\n/g, `\\n`).replace(/\r/g, `\\r`).replace(/\t/g, `\\t`).replace(/[\u0000-\u001F]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
@@ -445,7 +445,7 @@ function resolveOptions(options) {
 }
 var NULL_LITERAL, DELIMITERS, DEFAULT_DELIMITER, NUMERIC_LIKE_PATTERN, LEADING_ZERO_PATTERN;
 var init_dist = __esm({
-  "../../auth0-axi/node_modules/@toon-format/toon/dist/index.mjs"() {
+  "node_modules/@toon-format/toon/dist/index.mjs"() {
     NULL_LITERAL = "null";
     DELIMITERS = {
       comma: ",",
@@ -458,7 +458,7 @@ var init_dist = __esm({
   }
 });
 
-// ../../auth0-axi/node_modules/axi-sdk-js/dist/output.js
+// node_modules/axi-sdk-js/dist/output.js
 import { homedir } from "node:os";
 function collapseHomeDirectory(path, homeDir = homedir()) {
   if (!path.startsWith(homeDir)) {
@@ -492,12 +492,12 @@ function renderError(message, code, suggestions = []) {
   return renderOutput(errorOutput(message, code, suggestions));
 }
 var init_output = __esm({
-  "../../auth0-axi/node_modules/axi-sdk-js/dist/output.js"() {
+  "node_modules/axi-sdk-js/dist/output.js"() {
     init_dist();
   }
 });
 
-// ../../auth0-axi/node_modules/axi-sdk-js/dist/update.js
+// node_modules/axi-sdk-js/dist/update.js
 import { spawn } from "node:child_process";
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
@@ -1011,7 +1011,7 @@ async function runUpdate(options) {
 }
 var execFileAsync, REGISTRY_BASE, REGISTRY_FETCH_TIMEOUT_MS, nodeFs, RegistryNotFoundError;
 var init_update = __esm({
-  "../../auth0-axi/node_modules/axi-sdk-js/dist/update.js"() {
+  "node_modules/axi-sdk-js/dist/update.js"() {
     init_errors();
     execFileAsync = promisify(execFile);
     REGISTRY_BASE = "https://registry.npmjs.org";
@@ -1025,7 +1025,7 @@ var init_update = __esm({
   }
 });
 
-// ../../auth0-axi/node_modules/axi-sdk-js/dist/cli.js
+// node_modules/axi-sdk-js/dist/cli.js
 import { basename as basename2 } from "node:path";
 function defaultFormatError(error) {
   if (error instanceof AxiError) {
@@ -1214,7 +1214,7 @@ function mergeHomeHeader(header, output) {
 }
 var stdoutWithErrorHandler;
 var init_cli = __esm({
-  "../../auth0-axi/node_modules/axi-sdk-js/dist/cli.js"() {
+  "node_modules/axi-sdk-js/dist/cli.js"() {
     init_errors();
     init_output();
     init_update();
@@ -1222,15 +1222,15 @@ var init_cli = __esm({
   }
 });
 
-// ../../auth0-axi/node_modules/axi-sdk-js/dist/hooks.js
+// node_modules/axi-sdk-js/dist/hooks.js
 var init_hooks = __esm({
-  "../../auth0-axi/node_modules/axi-sdk-js/dist/hooks.js"() {
+  "node_modules/axi-sdk-js/dist/hooks.js"() {
   }
 });
 
-// ../../auth0-axi/node_modules/axi-sdk-js/dist/index.js
+// node_modules/axi-sdk-js/dist/index.js
 var init_dist2 = __esm({
-  "../../auth0-axi/node_modules/axi-sdk-js/dist/index.js"() {
+  "node_modules/axi-sdk-js/dist/index.js"() {
     init_cli();
     init_errors();
     init_hooks();
@@ -2163,7 +2163,7 @@ examples:
   }
 });
 
-// ../../auth0-axi/node_modules/axi-sdk-js/dist/fast-path.js
+// node_modules/axi-sdk-js/dist/fast-path.js
 function tryFastPath(argv, options) {
   if (argv.length !== 1) {
     return false;
