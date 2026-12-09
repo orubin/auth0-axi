@@ -147,6 +147,7 @@ interface Group {
 }
 
 const ACTION_LOOKUPS = 10;
+const PER_GROUP = 3;
 
 export async function failures(args: string[]): Promise<Out> {
   const p = parseArgs(args, SPECS.failures);
@@ -175,18 +176,31 @@ export async function failures(args: string[]): Promise<Out> {
     groups.set(key, g);
   }
   const sorted = [...groups.values()].sort((a, b) => b.count - a.count || b.last.localeCompare(a.last));
-  // The Action's own words, for failures an Action took part in: one lookup per group, ten at most.
+  // The Action's own words, for failures an Action took part in. One run could stand for a group whose
+  // denials share a message but not a cause, so up to three runs per group are read (ten in all), and
+  // every distinct reason is listed with how many runs it came from.
   const reasons = new Map<string, string>();
-  for (const g of sorted.slice(0, ACTION_LOOKUPS)) {
-    const r = g.withActions.sort((a, b) => b.time.localeCompare(a.time))[0];
-    if (!r || !/^(login failed|code exchange failed)$/.test(r.what)) continue;
-    try {
-      const x = await api().get<Execution>(`actions/executions/${encodeURIComponent(r.executions[0])}`);
-      reasons.set(g.cause, actionReason(actionRuns(x, raw)));
-    } catch (e) {
-      if (!(e instanceof AxiError) || e.code !== "NOT_FOUND") throw e;
-      reasons.set(g.cause, "(Action run no longer kept)");
+  let budget = ACTION_LOOKUPS;
+  for (const g of sorted) {
+    if (budget <= 0) break;
+    const runs = g.withActions.filter((r) => /^(login failed|code exchange failed)$/.test(r.what)).sort((a, b) => b.time.localeCompare(a.time));
+    if (!runs.length) continue;
+    const seen = new Map<string, number>();
+    let read = 0;
+    for (const r of runs.slice(0, Math.min(PER_GROUP, budget))) {
+      budget -= 1;
+      read += 1;
+      let why: string;
+      try {
+        why = actionReason(actionRuns(await api().get<Execution>(`actions/executions/${encodeURIComponent(r.executions[0])}`), raw)) || "(the Action logged no reason)";
+      } catch (e) {
+        if (!(e instanceof AxiError) || e.code !== "NOT_FOUND") throw e;
+        why = "(Action run no longer kept)";
+      }
+      seen.set(why, (seen.get(why) ?? 0) + 1);
     }
+    const parts = [...seen].map(([why, n]) => (seen.size > 1 ? `${why} [${n}]` : why));
+    reasons.set(g.cause, `${parts.join(" | ")}${read < runs.length ? ` (from ${read} of ${runs.length} runs)` : ""}`);
   }
   const limit = num(p, "limit", 15);
   const failedCount = sorted.reduce((n, g) => n + g.count, 0);
@@ -302,13 +316,23 @@ function allows(list: string[] | undefined, origin: string): boolean {
 export async function origins(args: string[]): Promise<Out> {
   const p = parseArgs(args, SPECS.origins);
   const w = windowFrom(p.flags, "24h");
-  const clients = await api().get<Client[]>("clients", {
-    fields: "name,app_type,callbacks,web_origins,allowed_origins,allowed_logout_urls",
-    include_fields: true,
-    per_page: 100,
-    page: 0,
-    is_global: false,
-  });
+  const clients: Client[] = [];
+  let clientsCapped = false;
+  for (let page = 0; ; page += 1) {
+    const batch = await api().get<Client[]>("clients", {
+      fields: "name,app_type,callbacks,web_origins,allowed_origins,allowed_logout_urls",
+      include_fields: true,
+      per_page: 100,
+      page,
+      is_global: false,
+    });
+    clients.push(...batch);
+    if (batch.length < 100) break;
+    if (page === 9) {
+      clientsCapped = true;
+      break;
+    }
+  }
   const { logs, capped } = await fetchLogs(windowQuery(w, typesQuery(FAIL_TYPES)));
   const errorsByHost = new Map<string, number>();
   for (const e of logs) {
@@ -346,7 +370,8 @@ export async function origins(args: string[]): Promise<Out> {
     origins: rows.length ? rows : "none: every callback origin is also an allowed web origin, and no origin errors",
   };
   const help = [];
-  if (missingCount) help.push("A callback origin missing from Allowed Web Origins breaks silent login (getTokenSilently / web_message) from that site; add it in the dashboard: Applications > <app> > Settings > Allowed Web Origins");
+  if (missingCount) help.push("Silent login (getTokenSilently / web_message) from a site whose origin is not in Allowed Web Origins fails; rows with errors show it happening, rows with 0 errors may be callbacks no browser app uses. Fix in the dashboard: Applications > <app> > Settings > Allowed Web Origins");
+  if (clientsCapped) help.push("PARTIAL: only the first 1000 applications were read");
   if (!bool(p, "all")) help.push("localhost origins without errors are left out: --all shows every callback origin");
   out.help = help;
   return out;

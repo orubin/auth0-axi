@@ -45,6 +45,19 @@ export function buildLogs() {
       ...person(5),
       details: { actions: { executions: ["exec-denied"] }, error: { message: "Login is not possible right now, call support at 054-123-4567" } },
     }),
+    // Same message, different reasons underneath: one more timeout, and one upstream 503.
+    event("f", 16, {
+      description: "Login is not possible right now, call support at 054-123-4567",
+      organization_name: "globex",
+      ...person(6),
+      details: { actions: { executions: ["exec-denied-503"] } },
+    }),
+    event("f", 17, {
+      description: "Login is not possible right now, call support at 054-123-4567",
+      organization_name: "globex",
+      ...person(7),
+      details: { actions: { executions: ["exec-denied"] } },
+    }),
     event("fsa", 20, { description: "Login required", details: { qs: { redirect_uri: "https://shop.example.com/callback" } } }),
     event("fsa", 21, { description: "Login required" }),
     event("fsa", 22, {
@@ -74,6 +87,11 @@ const EXECUTIONS = {
         },
       },
     ],
+  },
+  "exec-denied-503": {
+    id: "exec-denied-503",
+    status: "final",
+    results: [{ action_name: "EnrichProfile", error: null, started_at: ago(16.1), ended_at: ago(16.09), response: { logs: "profile service returned 503 for person6@example.com\n" } }],
   },
   "exec-ok": { id: "exec-ok", status: "final", results: [{ action_name: "EnrichProfile", error: null, started_at: ago(5.1), ended_at: ago(5.09), response: { logs: "token enriched\n" } }] },
 };

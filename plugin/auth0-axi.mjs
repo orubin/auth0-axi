@@ -1614,7 +1614,7 @@ var init_events = __esm({
     };
     FAIL_TYPES = Object.keys(TYPES).filter((t) => TYPES[t][1] === "fail");
     LOG_FIELDS = "log_id,date,type,description,client_name,connection,organization_name,user_id,details";
-    TELLING = /\b(denied|deny|failed|fail|error|timeout|timed out|refused|unauthori[sz]ed|forbidden|not found|invalid|exception)\b/i;
+    TELLING = /\b(denied|deny|failed|fail|error|timeout|timed out|refused|unauthori[sz]ed|forbidden|not found|invalid|exception)\b|\b(?:status|returned|http|code)\s*:?\s*[45]\d\d\b/i;
   }
 });
 
@@ -1766,16 +1766,27 @@ async function failures(args) {
   }
   const sorted = [...groups.values()].sort((a, b) => b.count - a.count || b.last.localeCompare(a.last));
   const reasons = /* @__PURE__ */ new Map();
-  for (const g of sorted.slice(0, ACTION_LOOKUPS)) {
-    const r = g.withActions.sort((a, b) => b.time.localeCompare(a.time))[0];
-    if (!r || !/^(login failed|code exchange failed)$/.test(r.what)) continue;
-    try {
-      const x = await api().get(`actions/executions/${encodeURIComponent(r.executions[0])}`);
-      reasons.set(g.cause, actionReason(actionRuns(x, raw)));
-    } catch (e) {
-      if (!(e instanceof AxiError) || e.code !== "NOT_FOUND") throw e;
-      reasons.set(g.cause, "(Action run no longer kept)");
+  let budget = ACTION_LOOKUPS;
+  for (const g of sorted) {
+    if (budget <= 0) break;
+    const runs = g.withActions.filter((r) => /^(login failed|code exchange failed)$/.test(r.what)).sort((a, b) => b.time.localeCompare(a.time));
+    if (!runs.length) continue;
+    const seen = /* @__PURE__ */ new Map();
+    let read = 0;
+    for (const r of runs.slice(0, Math.min(PER_GROUP, budget))) {
+      budget -= 1;
+      read += 1;
+      let why;
+      try {
+        why = actionReason(actionRuns(await api().get(`actions/executions/${encodeURIComponent(r.executions[0])}`), raw)) || "(the Action logged no reason)";
+      } catch (e) {
+        if (!(e instanceof AxiError) || e.code !== "NOT_FOUND") throw e;
+        why = "(Action run no longer kept)";
+      }
+      seen.set(why, (seen.get(why) ?? 0) + 1);
     }
+    const parts = [...seen].map(([why, n]) => seen.size > 1 ? `${why} [${n}]` : why);
+    reasons.set(g.cause, `${parts.join(" | ")}${read < runs.length ? ` (from ${read} of ${runs.length} runs)` : ""}`);
   }
   const limit = num(p, "limit", 15);
   const failedCount = sorted.reduce((n, g) => n + g.count, 0);
@@ -1867,13 +1878,23 @@ function allows(list, origin) {
 async function origins(args) {
   const p = parseArgs(args, SPECS.origins);
   const w = windowFrom(p.flags, "24h");
-  const clients = await api().get("clients", {
-    fields: "name,app_type,callbacks,web_origins,allowed_origins,allowed_logout_urls",
-    include_fields: true,
-    per_page: 100,
-    page: 0,
-    is_global: false
-  });
+  const clients = [];
+  let clientsCapped = false;
+  for (let page = 0; ; page += 1) {
+    const batch = await api().get("clients", {
+      fields: "name,app_type,callbacks,web_origins,allowed_origins,allowed_logout_urls",
+      include_fields: true,
+      per_page: 100,
+      page,
+      is_global: false
+    });
+    clients.push(...batch);
+    if (batch.length < 100) break;
+    if (page === 9) {
+      clientsCapped = true;
+      break;
+    }
+  }
   const { logs, capped } = await fetchLogs(windowQuery(w, typesQuery(FAIL_TYPES)));
   const errorsByHost = /* @__PURE__ */ new Map();
   for (const e of logs) {
@@ -1910,7 +1931,8 @@ async function origins(args) {
     origins: rows.length ? rows : "none: every callback origin is also an allowed web origin, and no origin errors"
   };
   const help = [];
-  if (missingCount) help.push("A callback origin missing from Allowed Web Origins breaks silent login (getTokenSilently / web_message) from that site; add it in the dashboard: Applications > <app> > Settings > Allowed Web Origins");
+  if (missingCount) help.push("Silent login (getTokenSilently / web_message) from a site whose origin is not in Allowed Web Origins fails; rows with errors show it happening, rows with 0 errors may be callbacks no browser app uses. Fix in the dashboard: Applications > <app> > Settings > Allowed Web Origins");
+  if (clientsCapped) help.push("PARTIAL: only the first 1000 applications were read");
   if (!bool(p, "all")) help.push("localhost origins without errors are left out: --all shows every callback origin");
   out.help = help;
   return out;
@@ -1942,7 +1964,7 @@ async function search(args) {
   out.help = help;
   return out;
 }
-var BIN, SPECS, cached, client, PAGE, MAX_RESULTS, isoQ, typesQuery, day, clock, when, matches, ACTION_LOOKUPS, ORIGIN_ERROR;
+var BIN, SPECS, cached, client, PAGE, MAX_RESULTS, isoQ, typesQuery, day, clock, when, matches, ACTION_LOOKUPS, PER_GROUP, ORIGIN_ERROR;
 var init_commands = __esm({
   "src/commands.ts"() {
     "use strict";
@@ -1983,6 +2005,7 @@ var init_commands = __esm({
     when = (iso) => `${day(iso)} ${clock(iso)}`;
     matches = (value, wanted) => !wanted || value.toLowerCase() === wanted.toLowerCase();
     ACTION_LOOKUPS = 10;
+    PER_GROUP = 3;
     ORIGIN_ERROR = /registered origin|callback url mismatch|redirect_uri|origin .* is not allowed|web origin/i;
   }
 });

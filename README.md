@@ -30,7 +30,7 @@ When logins fail, an agent reading Auth0 by hand runs into four things at once:
 How it works:
 
 - **Read-only.** It sends only GET requests to the Management API; the one POST is the token exchange. A test fails if any other method appears.
-- **Private by allowlist.** Only named fields ever reach the output. User names, emails, IPs, user agents and locations are never printed; a user shows as `u-<hash>`, the same hash on every row. Free text (descriptions, error messages, Action console lines) is redacted unless `--raw`.
+- **Private by allowlist.** Only named fields ever reach the output. User names, emails, IPs, user agents and locations are never printed; a user shows as `u-<hash>`, the same hash on every row (an unsalted hash of the user id: it keeps names out of the transcript, but someone holding the tenant's user list could match it). Free text (descriptions, error messages, Action console lines) is redacted unless `--raw`.
 - **Polite to a shared tenant.** One request at a time, 429 waited out with Auth0's reset header, and the token cached in a `0600` file, since every new machine-to-machine token counts against the tenant's monthly quota.
 
 ## Benchmark
@@ -113,7 +113,7 @@ origins[3]{client,origin,missing_from,errors}:
   Admin Portal,"https://admin.example.com",web_origins,0
 ```
 
-`beta.shop.example.com` is allowed by the wildcard `https://*.shop.example.com`, so its error came from before the setting changed; `admin.example.com` is a callback that is not an allowed web origin, so silent login from it will fail.
+`beta.shop.example.com` is allowed by the wildcard `https://*.shop.example.com`, so its error came from before the setting changed; `admin.example.com` is a callback that is not an allowed web origin, so silent login from it fails if a browser app runs there.
 
 | Command | What it answers |
 | --- | --- |

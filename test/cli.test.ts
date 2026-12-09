@@ -73,21 +73,22 @@ describe("failures", () => {
   it("groups by cause, leaves routine silent auth out, and shows the Action's reason inline", async () => {
     const r = await run(["failures", "--since", "2h"]);
     expect(r.code).toBe(0);
-    expect(r.out).toContain("5 failed events in 4 causes, plus 2 routine silent-auth checks left out");
+    expect(r.out).toContain("7 failed events in 4 causes, plus 2 routine silent-auth checks left out");
     expect(r.out).toMatch(/wrong password: Wrong email or password\.",2,/);
-    expect(r.out).toContain("EnrichProfile: user lookup FAILED for <email> from <ip>: timeout after 10s (ran 10.4s)");
+    expect(r.out).toContain("EnrichProfile: user lookup FAILED for <email> from <ip>: timeout after 10s (ran 10.4s) [2] | EnrichProfile: profile service returned 503 for <email> [1]");
     expect(r.out).toContain("app_hosts: beta.shop.example.com");
     expect(r.out).toContain("origins` to see which client settings miss those hosts");
   });
 
   it("filters by organization", async () => {
     const r = await run(["failures", "--since", "2h", "--org", "globex"]);
-    expect(r.out).toContain("2 failed events in 2 causes");
+    expect(r.out).toContain("4 failed events in 2 causes");
   });
 
   it("asks Auth0 only for failure types in the window", async () => {
     await run(["failures", "--since", "2h"]);
-    expect(fake!.requests.filter((x) => x === "GET /api/v2/actions/executions/exec-denied")).toHaveLength(1);
+    expect(fake!.requests.filter((x) => x === "GET /api/v2/actions/executions/exec-denied")).toHaveLength(2);
+    expect(fake!.requests).toContain("GET /api/v2/actions/executions/exec-denied-503");
     expect(fake!.requests).not.toContain("GET /api/v2/actions/executions/exec-ok");
   });
 });

@@ -101,7 +101,10 @@ export function hostOf(url: unknown): string {
   }
 }
 
-/** A stable stand-in for the user: the same person reads the same across rows, and nobody can be looked up by it. */
+/**
+ * A stable stand-in for the user: the same person reads the same across rows, and the transcript holds no
+ * name, email or id. It is an unsalted hash, so someone holding the tenant's user list could match it.
+ */
 export function pseudonym(userId: string | undefined): string {
   if (!userId) return "-";
   return `u-${createHash("sha256").update(userId).digest("hex").slice(0, 8)}`;
@@ -170,7 +173,8 @@ export function actionRuns(x: Execution, raw = false): ActionRun[] {
   });
 }
 
-const TELLING = /\b(denied|deny|failed|fail|error|timeout|timed out|refused|unauthori[sz]ed|forbidden|not found|invalid|exception)\b/i;
+// Words that say why, or an HTTP error status ("returned 503", "status 401", "HTTP 500").
+const TELLING = /\b(denied|deny|failed|fail|error|timeout|timed out|refused|unauthori[sz]ed|forbidden|not found|invalid|exception)\b|\b(?:status|returned|http|code)\s*:?\s*[45]\d\d\b/i;
 
 /** One line on why an Action made a login fail: its error, or its last console line that says so. */
 export function actionReason(runs: ActionRun[]): string {

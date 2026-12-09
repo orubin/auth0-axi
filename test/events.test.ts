@@ -81,6 +81,11 @@ describe("Action runs", () => {
     expect(actionReason(runs)).toBe("Gate: TypeError: cannot read 'tenant'");
   });
 
+  it("counts an HTTP error status as a reason", () => {
+    expect(actionReason(actionRuns({ results: [{ action_name: "Gate", response: { logs: "calling profile service\nprofile service returned 503\n" } }] }))).toBe("Gate: profile service returned 503");
+    expect(actionReason(actionRuns({ results: [{ action_name: "Gate", response: { logs: "fetched 200 rows\n" } }] }))).toBe("");
+  });
+
   it("says nothing when no Action explains the failure", () => {
     expect(actionReason(actionRuns({ results: [{ action_name: "Gate", response: { logs: "all good\n" } }] }))).toBe("");
   });
