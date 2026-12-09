@@ -1609,6 +1609,7 @@ var init_events = __esm({
       pwd_leak: ["breached password", "fail"],
       gd_auth_failed: ["MFA failed", "fail"],
       gd_otp_rate_limit_exceed: ["MFA rate limit", "fail"],
+      api_limit: ["Management API rate limit hit", "fail"],
       w: ["warning", "info"],
       depnote: ["deprecation notice", "info"]
     };
