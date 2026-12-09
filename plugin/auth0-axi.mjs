@@ -21,7 +21,7 @@ var VERSION;
 var init_version = __esm({
   "src/version.ts"() {
     "use strict";
-    VERSION = "0.1.2";
+    VERSION = "0.1.3";
   }
 });
 
@@ -1581,13 +1581,13 @@ function actionReason(runs) {
     let d = -1;
     for (let i = lines.length - 1; i >= 0 && d < 0; i -= 1) if (decides(lines[i])) d = i;
     let cause = -1;
-    for (let i = (d < 0 ? lines.length : d) - 1; i >= 0 && cause < 0; i -= 1) if (TELLING.test(lines[i]) && !DECISION.test(lines[i]) && !NEGATED.test(lines[i])) cause = i;
+    for (let i = (d < 0 ? lines.length : d) - 1; i >= 0 && cause < 0; i -= 1) if (!decides(lines[i]) && TELLING.test(withoutNegated(lines[i]))) cause = i;
     if (d >= 0) return `${r.action}: ${cause >= 0 ? `${lines[cause]} -> ` : ""}${lines[d]}${ran}`;
     if (cause >= 0) return `${r.action}: ${lines[cause]}${ran}`;
   }
   return "";
 }
-var TYPES, FAIL_TYPES, LOG_FIELDS, TELLING, DECISION, NEGATED, decides, RETRY;
+var TYPES, FAIL_TYPES, LOG_FIELDS, TELLING, DECISION, NEGATED, withoutNegated, decides, RETRY;
 var init_events = __esm({
   "src/events.ts"() {
     "use strict";
@@ -1634,8 +1634,9 @@ var init_events = __esm({
     LOG_FIELDS = "log_id,date,type,description,client_name,connection,organization_name,user_id,details";
     TELLING = /\b(denied|deny|failed|fail|error|timeout|timed out|refused|unauthori[sz]ed|forbidden|not found|invalid|exception)\b|\b(?:status|returned|http|code)\s*:?\s*[45]\d\d\b/i;
     DECISION = /\b(denied|deny|blocked|rejected|refused|forbidden|not allowed)\b/i;
-    NEGATED = /\b(no|not|without|never)\s+(\w+\s+)?(denied|deny|blocked|rejected|refused|forbidden)\b/i;
-    decides = (l) => DECISION.test(l) && !NEGATED.test(l);
+    NEGATED = /\b(?:no|not|without|never)\s+(?:\w+\s+)?(?:denied|deny|blocked|rejected|refused|forbidden)\b/gi;
+    withoutNegated = (l) => l.replace(NEGATED, " ");
+    decides = (l) => DECISION.test(withoutNegated(l));
     RETRY = /\b(retry|retrying|will retry|trying again|attempt \d+ of \d+)\b/i;
   }
 });

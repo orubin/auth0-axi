@@ -92,6 +92,11 @@ describe("Action runs", () => {
     expect(actionReason(runs)).toBe("Gate: profile fetch failed: timeout");
   });
 
+  it("still sees a denial when the same line also negates another decision word", () => {
+    const runs = actionRuns({ results: [{ action_name: "Gate", response: { logs: "Access denied: user not blocked by policy, MFA missing\n" } }] });
+    expect(actionReason(runs)).toBe("Gate: Access denied: user not blocked by policy, MFA missing");
+  });
+
   it("with no deciding line, reports the last failure", () => {
     const runs = actionRuns({ results: [{ action_name: "Gate", response: { logs: "cache miss error\nprofile fetch failed: status 502\n" } }] });
     expect(actionReason(runs)).toBe("Gate: profile fetch failed: status 502");

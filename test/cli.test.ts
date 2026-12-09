@@ -296,7 +296,7 @@ describe("AXI contract", () => {
 
   it("answers --version without a network call", async () => {
     const r = await run(["--version"]);
-    expect(r.out.trim()).toBe("0.1.2");
+    expect(r.out.trim()).toBe("0.1.3");
     expect(fake!.requests).toHaveLength(0);
   });
 

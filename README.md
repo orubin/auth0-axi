@@ -62,7 +62,7 @@ What the numbers say:
 - **Simple counting questions are about even:** the plain agent answers them with one `curl` and `jq`. The plugin is faster on most of them but cost 15% more on the logout question, where it took 5.3 turns against 3.0.
 - **The first run** (v0.1.0, 5 questions, 30 runs) had the plugin -10% on cost and -16% on time, losing on the two counting questions.
 
-Measured on 09.12.2026 with Claude Code 2.1.340, on version 0.1.1. Version 0.1.2 changes only edge cases found in review (escaped quotes in `--q`, Action reasons for other failure types, negated deny lines).
+Measured on 09.12.2026 with Claude Code 2.1.340, on version 0.1.1. Versions 0.1.2 and 0.1.3 change only edge cases found in review (escaped quotes in `--q`, Action reasons for other failure types, negated deny lines).
 <!-- bench:end -->
 
 ## Quick start
