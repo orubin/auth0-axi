@@ -26,9 +26,9 @@ export const SPECS = {
   },
   search: {
     name: "search",
-    flags: { ...TIME_FLAGS, type: "string", q: "string", grep: "string", org: "string", limit: "number", raw: "boolean", full: "boolean" },
+    flags: { ...TIME_FLAGS, type: "string", q: "string", grep: "string", org: "string", "count-by": "string", limit: "number", raw: "boolean", full: "boolean" },
     maxPositionals: 0,
-    usage: `${BIN} search [--since 1h] [--until <time>] [--type fp,f] [--q '<lucene>'] [--grep <text>] [--org <name>] [--limit <n>] [--full] [--raw]`,
+    usage: `${BIN} search [--since 1h] [--until <time>] [--type fp,f] [--q '<lucene>'] [--grep <text>] [--org <name>] [--count-by org|client|connection|type|host|user|day|hour] [--limit <n>] [--full] [--raw]`,
   },
 } satisfies Record<string, CommandSpec>;
 
@@ -412,6 +412,35 @@ export async function origins(args: string[]): Promise<Out> {
 // ---------------------------------------------------------------------------
 // search
 
+/** What --count-by groups on. Users count by their u-<hash>, so no identity leaves the tool. */
+const COUNT_KEYS: Record<string, (e: RawLog) => string> = {
+  org: (e) => e.organization_name ?? "-",
+  client: (e) => e.client_name ?? "-",
+  connection: (e) => e.connection ?? "-",
+  type: (e) => `${e.type} (${label(e.type)})`,
+  host: (e) => toRecord(e).host,
+  user: (e) => toRecord(e).user,
+  day: (e) => e.date.slice(0, 10),
+  hour: (e) => `${e.date.slice(0, 13).replace("T", " ")}:00`,
+};
+
+function countBy(by: string, hits: RawLog[], capped: boolean, w: Window, args: string[], limit: number): Out {
+  const key = COUNT_KEYS[by];
+  if (!key) throw new AxiError(`--count-by "${by}" is not one of: ${Object.keys(COUNT_KEYS).join(", ")}`, "VALIDATION_ERROR", [`Example: ${cmd()} search --since 24h --type s --count-by org`]);
+  const counts = new Map<string, number>();
+  for (const e of hits) counts.set(key(e), (counts.get(key(e)) ?? 0) + 1);
+  const sorted = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const out: Out = {
+    window: w.label,
+    count: `${hits.length}${capped ? "+" : ""} matching events, ${counts.size} distinct ${by} ${counts.size === 1 ? "value" : "values"}${capped ? " (PARTIAL)" : ""}`,
+    counts: sorted.length ? sorted.slice(0, limit).map(([value, n]) => ({ [by]: value, events: n })) : "none",
+  };
+  const help = partialHelp(capped);
+  if (sorted.length > limit) help.push(`Showing ${limit} of ${sorted.length} values: run \`${again("search", args, "limit", sorted.length)}\` for all`);
+  if (help.length) out.help = help;
+  return out;
+}
+
 export async function search(args: string[]): Promise<Out> {
   const p = parseArgs(args, SPECS.search);
   const w = windowFrom(p.flags, "1h");
@@ -426,6 +455,8 @@ export async function search(args: string[]): Promise<Out> {
   const full = bool(p, "full");
   const hits = logs.filter((e) => matches(e.organization_name ?? "-", str(p, "org"))).filter((e) => !grep || `${e.description ?? ""} ${JSON.stringify(e.details?.error ?? "")}`.toLowerCase().includes(grep));
   const limit = num(p, "limit", 50);
+  const by = str(p, "count-by");
+  if (by !== undefined) return countBy(by, hits, capped, w, args, limit);
   const rows = hits.slice(0, limit).map((e) => {
     const r = toRecord(e, raw);
     return { time: when(r.time), type: r.type, org: r.org, text: full ? r.text : truncate(r.text || r.what, 200).text, id: r.id };

@@ -34,7 +34,7 @@ commands[5]{command,description}:
   failures,"failed logins and token exchanges grouped by cause, with the Action's own reason when an Action denied the login"
   login,"one log event: what happened, which Actions ran, how long, and their console output"
   origins,"callback URLs whose site is not an allowed web origin (breaks silent login), with the origin errors they caused"
-  search,"log events by type, Lucene query or text, newest first"
+  search,"log events by type, Lucene query or text, newest first; --count-by org|client|connection|type|host|user|day|hour counts them instead"
 Read-only: it sends only GET requests to the Auth0 Management API (plus the token exchange).
 Structured fields with user names, emails, IPs, user agents or locations are never printed: users appear as u-<hash>. Free text (descriptions, errors, Action console lines) is pattern-redacted unless --raw.
 Configuration: AUTH0_AXI_DOMAIN, AUTH0_AXI_CLIENT_ID, AUTH0_AXI_CLIENT_SECRET (or AUTH0_AXI_TOKEN), from the environment or ~/.config/auth0-axi/env.
@@ -45,6 +45,7 @@ examples:
   npx -y auth0-axi login 90020260105081509123000000000000000000000000000000000000
   npx -y auth0-axi origins
   npx -y auth0-axi search --since 2h --type fp,f --grep timeout
+  npx -y auth0-axi search --since 24h --type s --count-by org
 ```
 
 ## Typical investigation
@@ -53,3 +54,4 @@ examples:
 2. `npx -y auth0-axi failures --since 24h`: what failed, grouped by cause, with the Action's own reason inline (for example a timed-out call the Action made).
 3. `npx -y auth0-axi login <example id>`: one failure in full, with every Action's console lines.
 4. `npx -y auth0-axi origins`: when failures mention "registered origin" or "Callback URL mismatch", which application setting misses which site.
+5. `npx -y auth0-axi search --since 24h --type s --count-by org`: any "how many ... per ..." question (per organization, application, connection, type, site, user, day or hour) in one call, without listing events.

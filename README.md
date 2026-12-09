@@ -23,7 +23,7 @@ When logins fail, an agent reading Auth0 by hand runs into four things at once:
 - **`failures`**: what failed, grouped by cause, with counts, first and last seen, the organizations involved, and the Action's own reason when an Action denied the login.
 - **`login <id>`**: one event's story: which Actions ran, for how long, their errors and console lines.
 - **`origins`**: callback URLs whose site is not an allowed web origin. That breaks silent login from that site, so each row also shows how many origin errors it caused.
-- **`search`**: the events themselves, by type, Lucene query or text.
+- **`search`**: the events themselves, by type, Lucene query or text, or counted with `--count-by` (per organization, application, connection, type, site, user, day or hour).
 
 <p align="center"><img alt="auth0-axi reads logs, Action executions and clients over GET, and gives the agent causes and reasons without personal data" src="docs/architecture.svg" width="860" /></p>
 
@@ -121,7 +121,7 @@ origins[3]{client,origin,missing_from,errors}:
 | `failures` | What failed, grouped by cause, and why, in the Action's own words when an Action denied it. `--org`, `--client`. |
 | `login <id>` | One event, and every Action that ran for it with its duration, error and console lines. |
 | `origins` | Which callback sites are not allowed web origins, and how many origin or callback errors each had. `--all` adds quiet localhost entries. |
-| `search` | Events by `--type fp,f`, `--q '<lucene>'`, `--grep <text>` or `--org`, newest first. |
+| `search` | Events by `--type fp,f`, `--q '<lucene>'`, `--grep <text>` or `--org`, newest first. `--count-by org` (or `client`, `connection`, `type`, `host`, `user`, `day`, `hour`) counts them instead: successful logins per organization, distinct users, logouts per site. |
 
 Every command that reads logs takes `--since` and `--until` (`15m`, `2h`, `3d`, an ISO time in UTC, or epoch ms; `--start`/`--end` work too). Every command has `--help`, and an unknown flag fails with exit code 2 and the valid flags.
 

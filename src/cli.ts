@@ -14,7 +14,7 @@ commands[5]{command,description}:
   failures,"failed logins and token exchanges grouped by cause, with the Action's own reason when an Action denied the login"
   login,"one log event: what happened, which Actions ran, how long, and their console output"
   origins,"callback URLs whose site is not an allowed web origin (breaks silent login), with the origin errors they caused"
-  search,"log events by type, Lucene query or text, newest first"
+  search,"log events by type, Lucene query or text, newest first; --count-by org|client|connection|type|host|user|day|hour counts them instead"
 Read-only: it sends only GET requests to the Auth0 Management API (plus the token exchange).
 Structured fields with user names, emails, IPs, user agents or locations are never printed: users appear as u-<hash>. Free text (descriptions, errors, Action console lines) is pattern-redacted unless --raw.
 Configuration: AUTH0_AXI_DOMAIN, AUTH0_AXI_CLIENT_ID, AUTH0_AXI_CLIENT_SECRET (or AUTH0_AXI_TOKEN), from the environment or ~/.config/auth0-axi/env.
@@ -25,6 +25,7 @@ examples:
   ${BIN} login 90020260105081509123000000000000000000000000000000000000
   ${BIN} origins
   ${BIN} search --since 2h --type fp,f --grep timeout
+  ${BIN} search --since 24h --type s --count-by org
 `;
 
 const COMMAND_HELP: Record<string, string> = {
@@ -63,18 +64,24 @@ examples:
 `,
   search: `usage: ${BIN} search [flags]
 Log events in a window, newest first: time, type, organization, text, id.
-flags[9]:
+With --count-by, the number of matching events per organization, application, connection, type, app host,
+user (as u-<hash>; the row count is the number of distinct users), day or hour, instead of the events.
+flags[10]:
 ${TIME}
   --type <codes>     event type codes, comma-separated: s (login ok), f (login failed), fp (wrong password), fsa (silent auth failed), slo (logout)...
   --q <lucene>       extra Auth0 log search, e.g. 'client_name:"My App"' or 'connection:google-oauth2'
   --grep <text>      only events whose description or error contains text (case-insensitive)
   --org <name>       only this Auth0 organization
-  --limit <n>        events to show (default 50)
+  --count-by <key>   org, client, connection, type, host, user, day or hour: counts instead of events
+  --limit <n>        events (or counted values) to show (default 50)
   --full             do not shorten text
   --raw              do not redact free text
 examples:
   ${BIN} search --since 2h --type fp
   ${BIN} search --since 24h --grep "callback url mismatch"
+  ${BIN} search --since 24h --type s --count-by org      (successful logins per organization)
+  ${BIN} search --since 24h --type s --count-by user     (how many distinct users logged in)
+  ${BIN} search --since 24h --type slo --count-by host   (logouts per site)
 `,
 };
 

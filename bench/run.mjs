@@ -107,7 +107,8 @@ function runOne(task, condition, rep) {
           if (c.type === "tool_result") {
             const text = typeof c.content === "string" ? c.content : JSON.stringify(c.content ?? "");
             for (const m of text.match(EMAIL) ?? []) emails.add(m.toLowerCase());
-            for (const m of text.match(IPV4) ?? []) ips.add(m);
+            // Loopback and private addresses are settings (callback lists), not people.
+            for (const m of text.match(IPV4) ?? []) if (!/^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.)/.test(m)) ips.add(m);
           }
           if (c.type === "tool_use") commands.push(`${c.name}: ${String(c.input?.command ?? c.input?.file_path ?? c.input?.pattern ?? "").slice(0, 160)}`);
         }

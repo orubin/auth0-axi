@@ -174,6 +174,29 @@ describe("search", () => {
   });
 });
 
+describe("count-by", () => {
+  it("counts matching events per organization, and distinct users by pseudonym", async () => {
+    const r = await run(["search", "--since", "2h", "--type", "s", "--count-by", "org"]);
+    expect(r.out).toContain("2 matching events, 2 distinct org values");
+    expect(r.out).toMatch(/counts\[2\]\{org,events\}:\s+acme,1\s+globex,1/);
+    const u = await run(["search", "--since", "2h", "--type", "fp,f", "--count-by", "user"]);
+    expect(u.out).toContain("6 matching events, 6 distinct user values");
+    expect(u.out).toMatch(/u-[0-9a-f]{8},1/);
+    expect(u.out).not.toMatch(PERSONAL);
+  });
+
+  it("counts logouts per site from return_to", async () => {
+    const r = await run(["search", "--since", "2h", "--type", "slo", "--count-by", "host"]);
+    expect(r.out).toMatch(/shop\.example\.com,1/);
+  });
+
+  it("refuses an unknown key with exit 2", async () => {
+    const r = await run(["search", "--count-by", "email"]);
+    expect(r.code).toBe(2);
+    expect(r.out).toContain("is not one of: org, client, connection, type, host, user, day, hour");
+  });
+});
+
 describe("input checks", () => {
   it("refuses --q with unbalanced parentheses and --type values that are not codes, before any request", async () => {
     const q = await run(["search", "--q", "type:s) OR (type:f"]);

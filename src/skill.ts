@@ -43,5 +43,6 @@ ${help.trim()}
 2. \`npx -y ${BIN} failures --since 24h\`: what failed, grouped by cause, with the Action's own reason inline (for example a timed-out call the Action made).
 3. \`npx -y ${BIN} login <example id>\`: one failure in full, with every Action's console lines.
 4. \`npx -y ${BIN} origins\`: when failures mention "registered origin" or "Callback URL mismatch", which application setting misses which site.
+5. \`npx -y ${BIN} search --since 24h --type s --count-by org\`: any "how many ... per ..." question (per organization, application, connection, type, site, user, day or hour) in one call, without listing events.
 `;
 }

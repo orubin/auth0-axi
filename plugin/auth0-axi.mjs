@@ -1983,6 +1983,22 @@ async function origins(args) {
   out.help = help;
   return out;
 }
+function countBy(by, hits, capped, w, args, limit) {
+  const key = COUNT_KEYS[by];
+  if (!key) throw new AxiError(`--count-by "${by}" is not one of: ${Object.keys(COUNT_KEYS).join(", ")}`, "VALIDATION_ERROR", [`Example: ${cmd()} search --since 24h --type s --count-by org`]);
+  const counts = /* @__PURE__ */ new Map();
+  for (const e of hits) counts.set(key(e), (counts.get(key(e)) ?? 0) + 1);
+  const sorted = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const out = {
+    window: w.label,
+    count: `${hits.length}${capped ? "+" : ""} matching events, ${counts.size} distinct ${by} ${counts.size === 1 ? "value" : "values"}${capped ? " (PARTIAL)" : ""}`,
+    counts: sorted.length ? sorted.slice(0, limit).map(([value, n]) => ({ [by]: value, events: n })) : "none"
+  };
+  const help = partialHelp(capped);
+  if (sorted.length > limit) help.push(`Showing ${limit} of ${sorted.length} values: run \`${again("search", args, "limit", sorted.length)}\` for all`);
+  if (help.length) out.help = help;
+  return out;
+}
 async function search(args) {
   const p = parseArgs(args, SPECS.search);
   const w = windowFrom(p.flags, "1h");
@@ -1997,6 +2013,8 @@ async function search(args) {
   const full = bool(p, "full");
   const hits = logs.filter((e) => matches(e.organization_name ?? "-", str(p, "org"))).filter((e) => !grep || `${e.description ?? ""} ${JSON.stringify(e.details?.error ?? "")}`.toLowerCase().includes(grep));
   const limit = num(p, "limit", 50);
+  const by = str(p, "count-by");
+  if (by !== void 0) return countBy(by, hits, capped, w, args, limit);
   const rows = hits.slice(0, limit).map((e) => {
     const r = toRecord(e, raw);
     return { time: when(r.time), type: r.type, org: r.org, text: full ? r.text : truncate(r.text || r.what, 200).text, id: r.id };
@@ -2013,7 +2031,7 @@ async function search(args) {
   out.help = help;
   return out;
 }
-var BIN, SPECS, cached, client, PAGE, MAX_RESULTS, isoQ, typesQuery, day, clock, when, matches, ACTION_LOOKUPS, PER_GROUP, ORIGIN_ERROR;
+var BIN, SPECS, cached, client, PAGE, MAX_RESULTS, isoQ, typesQuery, day, clock, when, matches, ACTION_LOOKUPS, PER_GROUP, ORIGIN_ERROR, COUNT_KEYS;
 var init_commands = __esm({
   "src/commands.ts"() {
     "use strict";
@@ -2040,9 +2058,9 @@ var init_commands = __esm({
       },
       search: {
         name: "search",
-        flags: { ...TIME_FLAGS, type: "string", q: "string", grep: "string", org: "string", limit: "number", raw: "boolean", full: "boolean" },
+        flags: { ...TIME_FLAGS, type: "string", q: "string", grep: "string", org: "string", "count-by": "string", limit: "number", raw: "boolean", full: "boolean" },
         maxPositionals: 0,
-        usage: `${BIN} search [--since 1h] [--until <time>] [--type fp,f] [--q '<lucene>'] [--grep <text>] [--org <name>] [--limit <n>] [--full] [--raw]`
+        usage: `${BIN} search [--since 1h] [--until <time>] [--type fp,f] [--q '<lucene>'] [--grep <text>] [--org <name>] [--count-by org|client|connection|type|host|user|day|hour] [--limit <n>] [--full] [--raw]`
       }
     };
     PAGE = 100;
@@ -2056,6 +2074,16 @@ var init_commands = __esm({
     ACTION_LOOKUPS = 10;
     PER_GROUP = 3;
     ORIGIN_ERROR = /registered origin|callback url mismatch|redirect_uri|origin .* is not allowed|web origin/i;
+    COUNT_KEYS = {
+      org: (e) => e.organization_name ?? "-",
+      client: (e) => e.client_name ?? "-",
+      connection: (e) => e.connection ?? "-",
+      type: (e) => `${e.type} (${label(e.type)})`,
+      host: (e) => toRecord(e).host,
+      user: (e) => toRecord(e).user,
+      day: (e) => e.date.slice(0, 10),
+      hour: (e) => `${e.date.slice(0, 13).replace("T", " ")}:00`
+    };
   }
 });
 
@@ -2098,7 +2126,7 @@ commands[5]{command,description}:
   failures,"failed logins and token exchanges grouped by cause, with the Action's own reason when an Action denied the login"
   login,"one log event: what happened, which Actions ran, how long, and their console output"
   origins,"callback URLs whose site is not an allowed web origin (breaks silent login), with the origin errors they caused"
-  search,"log events by type, Lucene query or text, newest first"
+  search,"log events by type, Lucene query or text, newest first; --count-by org|client|connection|type|host|user|day|hour counts them instead"
 Read-only: it sends only GET requests to the Auth0 Management API (plus the token exchange).
 Structured fields with user names, emails, IPs, user agents or locations are never printed: users appear as u-<hash>. Free text (descriptions, errors, Action console lines) is pattern-redacted unless --raw.
 Configuration: AUTH0_AXI_DOMAIN, AUTH0_AXI_CLIENT_ID, AUTH0_AXI_CLIENT_SECRET (or AUTH0_AXI_TOKEN), from the environment or ~/.config/auth0-axi/env.
@@ -2109,6 +2137,7 @@ examples:
   ${BIN} login 90020260105081509123000000000000000000000000000000000000
   ${BIN} origins
   ${BIN} search --since 2h --type fp,f --grep timeout
+  ${BIN} search --since 24h --type s --count-by org
 `;
     COMMAND_HELP = {
       failures: `usage: ${BIN} failures [flags]
@@ -2146,18 +2175,24 @@ examples:
 `,
       search: `usage: ${BIN} search [flags]
 Log events in a window, newest first: time, type, organization, text, id.
-flags[9]:
+With --count-by, the number of matching events per organization, application, connection, type, app host,
+user (as u-<hash>; the row count is the number of distinct users), day or hour, instead of the events.
+flags[10]:
 ${TIME}
   --type <codes>     event type codes, comma-separated: s (login ok), f (login failed), fp (wrong password), fsa (silent auth failed), slo (logout)...
   --q <lucene>       extra Auth0 log search, e.g. 'client_name:"My App"' or 'connection:google-oauth2'
   --grep <text>      only events whose description or error contains text (case-insensitive)
   --org <name>       only this Auth0 organization
-  --limit <n>        events to show (default 50)
+  --count-by <key>   org, client, connection, type, host, user, day or hour: counts instead of events
+  --limit <n>        events (or counted values) to show (default 50)
   --full             do not shorten text
   --raw              do not redact free text
 examples:
   ${BIN} search --since 2h --type fp
   ${BIN} search --since 24h --grep "callback url mismatch"
+  ${BIN} search --since 24h --type s --count-by org      (successful logins per organization)
+  ${BIN} search --since 24h --type s --count-by user     (how many distinct users logged in)
+  ${BIN} search --since 24h --type slo --count-by host   (logouts per site)
 `
     };
   }
