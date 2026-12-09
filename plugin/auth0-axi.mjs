@@ -25,7 +25,7 @@ var init_version = __esm({
   }
 });
 
-// node_modules/axi-sdk-js/dist/errors.js
+// ../../auth0-axi/node_modules/axi-sdk-js/dist/errors.js
 function exitCodeForError(error) {
   if (error instanceof AxiError && error.code === "VALIDATION_ERROR") {
     return 2;
@@ -34,7 +34,7 @@ function exitCodeForError(error) {
 }
 var AxiError;
 var init_errors = __esm({
-  "node_modules/axi-sdk-js/dist/errors.js"() {
+  "../../auth0-axi/node_modules/axi-sdk-js/dist/errors.js"() {
     AxiError = class extends Error {
       code;
       suggestions;
@@ -48,7 +48,7 @@ var init_errors = __esm({
   }
 });
 
-// node_modules/@toon-format/toon/dist/index.mjs
+// ../../auth0-axi/node_modules/@toon-format/toon/dist/index.mjs
 function escapeString(value) {
   return value.replace(/\\/g, `\\\\`).replace(/"/g, `\\"`).replace(/\n/g, `\\n`).replace(/\r/g, `\\r`).replace(/\t/g, `\\t`).replace(/[\u0000-\u001F]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
@@ -445,7 +445,7 @@ function resolveOptions(options) {
 }
 var NULL_LITERAL, DELIMITERS, DEFAULT_DELIMITER, NUMERIC_LIKE_PATTERN, LEADING_ZERO_PATTERN;
 var init_dist = __esm({
-  "node_modules/@toon-format/toon/dist/index.mjs"() {
+  "../../auth0-axi/node_modules/@toon-format/toon/dist/index.mjs"() {
     NULL_LITERAL = "null";
     DELIMITERS = {
       comma: ",",
@@ -458,7 +458,7 @@ var init_dist = __esm({
   }
 });
 
-// node_modules/axi-sdk-js/dist/output.js
+// ../../auth0-axi/node_modules/axi-sdk-js/dist/output.js
 import { homedir } from "node:os";
 function collapseHomeDirectory(path, homeDir = homedir()) {
   if (!path.startsWith(homeDir)) {
@@ -492,12 +492,12 @@ function renderError(message, code, suggestions = []) {
   return renderOutput(errorOutput(message, code, suggestions));
 }
 var init_output = __esm({
-  "node_modules/axi-sdk-js/dist/output.js"() {
+  "../../auth0-axi/node_modules/axi-sdk-js/dist/output.js"() {
     init_dist();
   }
 });
 
-// node_modules/axi-sdk-js/dist/update.js
+// ../../auth0-axi/node_modules/axi-sdk-js/dist/update.js
 import { spawn } from "node:child_process";
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
@@ -1011,7 +1011,7 @@ async function runUpdate(options) {
 }
 var execFileAsync, REGISTRY_BASE, REGISTRY_FETCH_TIMEOUT_MS, nodeFs, RegistryNotFoundError;
 var init_update = __esm({
-  "node_modules/axi-sdk-js/dist/update.js"() {
+  "../../auth0-axi/node_modules/axi-sdk-js/dist/update.js"() {
     init_errors();
     execFileAsync = promisify(execFile);
     REGISTRY_BASE = "https://registry.npmjs.org";
@@ -1025,7 +1025,7 @@ var init_update = __esm({
   }
 });
 
-// node_modules/axi-sdk-js/dist/cli.js
+// ../../auth0-axi/node_modules/axi-sdk-js/dist/cli.js
 import { basename as basename2 } from "node:path";
 function defaultFormatError(error) {
   if (error instanceof AxiError) {
@@ -1214,7 +1214,7 @@ function mergeHomeHeader(header, output) {
 }
 var stdoutWithErrorHandler;
 var init_cli = __esm({
-  "node_modules/axi-sdk-js/dist/cli.js"() {
+  "../../auth0-axi/node_modules/axi-sdk-js/dist/cli.js"() {
     init_errors();
     init_output();
     init_update();
@@ -1222,15 +1222,15 @@ var init_cli = __esm({
   }
 });
 
-// node_modules/axi-sdk-js/dist/hooks.js
+// ../../auth0-axi/node_modules/axi-sdk-js/dist/hooks.js
 var init_hooks = __esm({
-  "node_modules/axi-sdk-js/dist/hooks.js"() {
+  "../../auth0-axi/node_modules/axi-sdk-js/dist/hooks.js"() {
   }
 });
 
-// node_modules/axi-sdk-js/dist/index.js
+// ../../auth0-axi/node_modules/axi-sdk-js/dist/index.js
 var init_dist2 = __esm({
-  "node_modules/axi-sdk-js/dist/index.js"() {
+  "../../auth0-axi/node_modules/axi-sdk-js/dist/index.js"() {
     init_cli();
     init_errors();
     init_hooks();
@@ -1310,9 +1310,53 @@ var init_args = __esm({
   }
 });
 
+// src/redact.ts
+function luhn(digits) {
+  let sum = 0;
+  for (let i = 0; i < digits.length; i += 1) {
+    let d = Number(digits[digits.length - 1 - i]);
+    if (i % 2 === 1) d = d * 2 > 9 ? d * 2 - 9 : d * 2;
+    sum += d;
+  }
+  return sum % 10 === 0;
+}
+function redactText(text) {
+  let out = text.replace(URL_CREDENTIALS, "$1<secret>@").replace(KEY_VALUE, (m, q, key, sep) => SECRET_KEY.test(normKey(key)) ? `${q}${key}${q}${sep}<secret>` : m);
+  for (const [re, repl] of RULES) out = out.replace(re, repl);
+  return out.replace(CARD, (m) => luhn(m.replace(/\D/g, "")) ? "<card>" : m);
+}
+var RULES, CARD, SECRET_KEY, normKey, KEY_VALUE, URL_CREDENTIALS;
+var init_redact = __esm({
+  "src/redact.ts"() {
+    "use strict";
+    RULES = [
+      [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, "<jwt>"],
+      [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 <token>"],
+      [/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, "<email>"],
+      // Israeli mobile and landline numbers, local or +972 form.
+      [/(?<![\d-])(?:\+972[-\s.]?|0)(?:[23489]|5\d|7\d)[-\s.]?\d{3}[-\s.]?\d{4}(?![\d-])/g, "<phone>"],
+      // International numbers (+1 212 555 0100, +44 20 7946 0958): a plus, a country code, then 7+ digits.
+      // E.164 numbers have 10 to 15 digits in all, so shorter plus-prefixed counts stay.
+      [/(?<![\w+])\+\d(?:[-\s().]*\d){9,14}(?!\d)/g, "<phone>"],
+      // AWS access key ids.
+      [/\b(?:AKIA|ASIA|AIDA|AROA)[A-Z0-9]{16}\b/g, "<aws-key-id>"],
+      // 9-digit Israeli ID numbers (teudat zehut), not part of a longer number, a decimal or a time.
+      [/(?<![\w.])\d{9}(?!\w|\.\d)/g, "<id-number>"],
+      // IPv4 addresses (client IPs are personal data).
+      // Not after a letter or a dot, so version strings like v20.11.1.0 stay.
+      [/(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.]\d|\.\d)/g, "<ip>"]
+    ];
+    CARD = /(?<![\w.])\d(?:[ -]?\d){14,15}(?![\w.]\d)/g;
+    SECRET_KEY = /^(pass|passwd|passphrase|auth|authorization|authheader|cookie|setcookie|session|sessionid|sessiontoken|sid|credential|credentials|signature)$|(pass|pwd|passwd|password|passphrase|secret|secretkey|token|apikey|apikeyid|privatekey|accesskey|accesskeyid|clientsecret|signingkey|encryptionkey|masterkey|authkey|sessionkey|sessionid|cookie)$/;
+    normKey = (k) => k.toLowerCase().replace(/[_.-]/g, "");
+    KEY_VALUE = /(["']?)\b([A-Za-z_][\w.-]*)\1(\s*[=:]\s*)("[^"]*"|'[^']*'|(?:Bearer|Basic|Token)\s+\S+|[^\s&,;}]+(?:[ \t]+(?![\w.-]+\s*[=:])[^\s&,;}]+)*)/g;
+    URL_CREDENTIALS = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:)[^\s/@]+@/gi;
+  }
+});
+
 // src/auth0.ts
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync as readFileSync2, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync as readFileSync2, statSync, writeFileSync } from "node:fs";
 import { homedir as homedir2 } from "node:os";
 import { join as join2 } from "node:path";
 function parseEnvFile(text) {
@@ -1345,7 +1389,15 @@ function loadConfig() {
       "Use a Machine-to-Machine app with read:logs, read:actions, read:clients and read:organizations on the Auth0 Management API, and nothing else"
     ]);
   }
-  return { domain, base: process.env.AUTH0_AXI_BASE_URL?.replace(/\/+$/, "") ?? `https://${domain}`, clientId, clientSecret, token };
+  return { domain, base: testBase() ?? `https://${domain}`, clientId, clientSecret, token };
+}
+function testBase() {
+  const base = process.env.AUTH0_AXI_BASE_URL?.replace(/\/+$/, "");
+  if (!base) return void 0;
+  if (!/^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(base)) {
+    throw new AxiError("AUTH0_AXI_BASE_URL is only for a local test tenant (http://127.0.0.1:<port>)", "VALIDATION_ERROR", ["Unset AUTH0_AXI_BASE_URL and set AUTH0_AXI_DOMAIN"]);
+  }
+  return base;
 }
 function cacheFile(cfg) {
   const dir = process.env.AUTH0_AXI_CACHE_DIR ?? join2(homedir2(), ".cache", "auth0-axi");
@@ -1355,7 +1407,9 @@ ${cfg.clientId}`).digest("hex").slice(0, 16);
 }
 function readCached(cfg) {
   try {
-    const c = JSON.parse(readFileSync2(cacheFile(cfg), "utf8"));
+    const file = cacheFile(cfg);
+    if ((statSync(file).mode & 63) !== 0) chmodSync(file, 384);
+    const c = JSON.parse(readFileSync2(file, "utf8"));
     return c.expires_at - Date.now() > 5 * 6e4 ? c.access_token : void 0;
   } catch {
     return void 0;
@@ -1396,6 +1450,7 @@ var init_auth0 = __esm({
   "src/auth0.ts"() {
     "use strict";
     init_dist2();
+    init_redact();
     ENV_KEYS = ["AUTH0_AXI_DOMAIN", "AUTH0_AXI_CLIENT_ID", "AUTH0_AXI_CLIENT_SECRET", "AUTH0_AXI_TOKEN"];
     Auth0 = class {
       constructor(cfg) {
@@ -1459,54 +1514,10 @@ var init_auth0 = __esm({
           ]);
         }
         if (res.status === 404) throw new AxiError(`not found: ${path}`, "NOT_FOUND", ["Check the id: log ids come from `failures` or `search`"]);
-        if (res.status === 400) throw new AxiError(`Auth0 rejected the request: ${(body.message ?? "").slice(0, 200)}`, "AUTH0_INVALID", ['Check the --q search syntax (Lucene, e.g. type:fp AND client_name:"My App")']);
+        if (res.status === 400) throw new AxiError(`Auth0 rejected the request: ${redactText((body.message ?? "").slice(0, 200))}`, "AUTH0_INVALID", ['Check the --q search syntax (Lucene, e.g. type:fp AND client_name:"My App")']);
         throw new AxiError(`Auth0 request failed (${res.status})`, "AUTH0_ERROR", ["Try again in a minute"]);
       }
     };
-  }
-});
-
-// src/redact.ts
-function luhn(digits) {
-  let sum = 0;
-  for (let i = 0; i < digits.length; i += 1) {
-    let d = Number(digits[digits.length - 1 - i]);
-    if (i % 2 === 1) d = d * 2 > 9 ? d * 2 - 9 : d * 2;
-    sum += d;
-  }
-  return sum % 10 === 0;
-}
-function redactText(text) {
-  let out = text.replace(URL_CREDENTIALS, "$1<secret>@").replace(KEY_VALUE, (m, q, key, sep) => SECRET_KEY.test(normKey(key)) ? `${q}${key}${q}${sep}<secret>` : m);
-  for (const [re, repl] of RULES) out = out.replace(re, repl);
-  return out.replace(CARD, (m) => luhn(m.replace(/\D/g, "")) ? "<card>" : m);
-}
-var RULES, CARD, SECRET_KEY, normKey, KEY_VALUE, URL_CREDENTIALS;
-var init_redact = __esm({
-  "src/redact.ts"() {
-    "use strict";
-    RULES = [
-      [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, "<jwt>"],
-      [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 <token>"],
-      [/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, "<email>"],
-      // Israeli mobile and landline numbers, local or +972 form.
-      [/(?<![\d-])(?:\+972[-\s.]?|0)(?:[23489]|5\d|7\d)[-\s.]?\d{3}[-\s.]?\d{4}(?![\d-])/g, "<phone>"],
-      // International numbers (+1 212 555 0100, +44 20 7946 0958): a plus, a country code, then 7+ digits.
-      // E.164 numbers have 10 to 15 digits in all, so shorter plus-prefixed counts stay.
-      [/(?<![\w+])\+\d(?:[-\s().]*\d){9,14}(?!\d)/g, "<phone>"],
-      // AWS access key ids.
-      [/\b(?:AKIA|ASIA|AIDA|AROA)[A-Z0-9]{16}\b/g, "<aws-key-id>"],
-      // 9-digit Israeli ID numbers (teudat zehut), not part of a longer number, a decimal or a time.
-      [/(?<![\w.])\d{9}(?!\w|\.\d)/g, "<id-number>"],
-      // IPv4 addresses (client IPs are personal data).
-      // Not after a letter or a dot, so version strings like v20.11.1.0 stay.
-      [/(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.]\d|\.\d)/g, "<ip>"]
-    ];
-    CARD = /(?<![\w.])\d(?:[ -]?\d){14,15}(?![\w.]\d)/g;
-    SECRET_KEY = /^(pass|passwd|passphrase|auth|authorization|authheader|cookie|setcookie|session|sessionid|sessiontoken|sid|credential|credentials|signature)$|(pass|pwd|passwd|password|passphrase|secret|secretkey|token|apikey|apikeyid|privatekey|accesskey|accesskeyid|clientsecret|signingkey|encryptionkey|masterkey|authkey|sessionkey|sessionid|cookie)$/;
-    normKey = (k) => k.toLowerCase().replace(/[_.-]/g, "");
-    KEY_VALUE = /(["']?)\b([A-Za-z_][\w.-]*)\1(\s*[=:]\s*)("[^"]*"|'[^']*'|(?:Bearer|Basic|Token)\s+\S+|[^\s&,;}]+(?:[ \t]+(?![\w.-]+\s*[=:])[^\s&,;}]+)*)/g;
-    URL_CREDENTIALS = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:)[^\s/@]+@/gi;
   }
 });
 
@@ -1564,13 +1575,19 @@ function actionRuns(x, raw = false) {
 }
 function actionReason(runs) {
   for (const r of runs) {
-    const tellingLines = r.lines.filter((l) => TELLING.test(l));
-    const why = r.error || tellingLines[0] || "";
-    if (why) return `${r.action}: ${why}${Number.isFinite(r.ms) && r.ms >= 1e3 ? ` (ran ${(r.ms / 1e3).toFixed(1)}s)` : ""}`;
+    const ran = Number.isFinite(r.ms) && r.ms >= 1e3 ? ` (ran ${(r.ms / 1e3).toFixed(1)}s)` : "";
+    if (r.error) return `${r.action}: ${r.error}${ran}`;
+    const lines = r.lines.filter((l) => !RETRY.test(l));
+    let d = -1;
+    for (let i = lines.length - 1; i >= 0 && d < 0; i -= 1) if (DECISION.test(lines[i])) d = i;
+    let cause = -1;
+    for (let i = (d < 0 ? lines.length : d) - 1; i >= 0 && cause < 0; i -= 1) if (TELLING.test(lines[i]) && !DECISION.test(lines[i])) cause = i;
+    if (d >= 0) return `${r.action}: ${cause >= 0 ? `${lines[cause]} -> ` : ""}${lines[d]}${ran}`;
+    if (cause >= 0) return `${r.action}: ${lines[cause]}${ran}`;
   }
   return "";
 }
-var TYPES, FAIL_TYPES, LOG_FIELDS, TELLING;
+var TYPES, FAIL_TYPES, LOG_FIELDS, TELLING, DECISION, RETRY;
 var init_events = __esm({
   "src/events.ts"() {
     "use strict";
@@ -1616,6 +1633,8 @@ var init_events = __esm({
     FAIL_TYPES = Object.keys(TYPES).filter((t) => TYPES[t][1] === "fail");
     LOG_FIELDS = "log_id,date,type,description,client_name,connection,organization_name,user_id,details";
     TELLING = /\b(denied|deny|failed|fail|error|timeout|timed out|refused|unauthori[sz]ed|forbidden|not found|invalid|exception)\b|\b(?:status|returned|http|code)\s*:?\s*[45]\d\d\b/i;
+    DECISION = /\b(denied|deny|blocked|rejected|refused|forbidden|not allowed)\b/i;
+    RETRY = /\b(retry|retrying|will retry|trying again|attempt \d+ of \d+)\b/i;
   }
 });
 
@@ -1642,8 +1661,8 @@ function windowFrom(flags, fallback, now = Date.now()) {
   };
   const since = pick(["since", "start"]);
   const until = pick(["until", "end"]);
-  const start = parseTime(since ?? fallback, now);
   const end = until ? parseTime(until, now) : now;
+  const start = since !== void 0 ? parseTime(since, now) : end === void 0 ? void 0 : parseTime(fallback, end);
   if (start === void 0) throw new AxiError(`cannot read --since "${since}"`, "VALIDATION_ERROR", ["Use 15m, 2h, 3d, an ISO time like 2026-01-05T10:00:00Z, or epoch ms"]);
   if (end === void 0) throw new AxiError(`cannot read --until "${until}"`, "VALIDATION_ERROR", ["Use 15m, 2h, 3d, an ISO time, or epoch ms"]);
   if (start >= end) throw new AxiError("the window is empty: --since is not before --until", "VALIDATION_ERROR", ["Swap them, or widen --since"]);
@@ -1709,7 +1728,27 @@ async function fetchLogs(q) {
   return { logs, total: logs.length, capped: full && logs.length >= MAX_RESULTS };
 }
 function partialHelp(capped) {
-  return capped ? [`PARTIAL: Auth0 returns at most ${MAX_RESULTS} log events per search and this window has more. Narrow --since/--until`] : [];
+  return capped ? [`PARTIAL: Auth0 returns at most ${MAX_RESULTS} log events per search, and this window reached that limit (it may hold more). Narrow --since/--until`] : [];
+}
+function again(command, args, flag, value) {
+  const kept = [];
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === `--${flag}`) i += 1;
+    else if (!args[i].startsWith(`--${flag}=`)) kept.push(args[i]);
+  }
+  const q = (a) => /^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, "'\\''")}'`;
+  return `${cmd()} ${command} ${[...kept, `--${flag}`, String(value)].map(q).join(" ")}`;
+}
+function checkedQuery(q) {
+  if (q === void 0) return void 0;
+  let depth = 0;
+  for (const ch of q.replace(/"(?:[^"\\]|\\.)*"/g, "")) {
+    if (ch === "(") depth += 1;
+    if (ch === ")") depth -= 1;
+    if (depth < 0) break;
+  }
+  if (depth !== 0) throw new AxiError("--q has unbalanced parentheses", "VALIDATION_ERROR", ["Balance them, or quote values that contain parentheses"]);
+  return q;
 }
 async function home() {
   const a = api();
@@ -1769,9 +1808,12 @@ async function failures(args) {
   const reasons = /* @__PURE__ */ new Map();
   let budget = ACTION_LOOKUPS;
   for (const g of sorted) {
-    if (budget <= 0) break;
     const runs = g.withActions.filter((r) => /^(login failed|code exchange failed)$/.test(r.what)).sort((a, b) => b.time.localeCompare(a.time));
     if (!runs.length) continue;
+    if (budget <= 0) {
+      reasons.set(g.cause, `(${runs.length} Action ${runs.length === 1 ? "run" : "runs"} not read: run \`${cmd()} login ${runs[0].id}\`)`);
+      continue;
+    }
     const seen = /* @__PURE__ */ new Map();
     let read = 0;
     for (const r of runs.slice(0, Math.min(PER_GROUP, budget))) {
@@ -1806,14 +1848,14 @@ async function failures(args) {
       last: when(g.last),
       orgs: [...g.orgs].sort((a, b) => b[1] - a[1]).map(([o, n]) => g.orgs.size > 1 ? `${o} ${n}` : o).join(", "),
       users: g.users.size,
-      action: cut(reasons.get(g.cause) || "-", 200),
+      action: cut(reasons.get(g.cause) || "-", 300),
       example: g.example.id
     }));
   }
   const hosts = sorted.flatMap((g) => [...g.hosts]);
   if (hosts.length) out.app_hosts = [...new Set(hosts)].join(", ");
   const help = partialHelp(capped);
-  if (sorted.length > limit) help.push(`Showing ${limit} of ${sorted.length} causes: raise --limit`);
+  if (sorted.length > limit) help.push(`Showing ${limit} of ${sorted.length} causes: run \`${again("failures", args, "limit", sorted.length)}\` for all`);
   if (sorted.length) help.push(`Run \`${cmd()} login <example>\` for one failure's full story, including every Action's console output`);
   if (sorted.some((g) => /origin|callback url|redirect_uri/i.test(g.cause))) help.push(`Run \`${cmd()} origins\` to see which client settings miss those hosts`);
   if (help.length) out.help = help;
@@ -1897,11 +1939,11 @@ async function origins(args) {
     }
   }
   const { logs, capped } = await fetchLogs(windowQuery(w, typesQuery(FAIL_TYPES)));
-  const errorsByHost = /* @__PURE__ */ new Map();
+  const errorsBy = /* @__PURE__ */ new Map();
   for (const e of logs) {
-    if (!ORIGIN_ERROR.test(e.description ?? "")) continue;
+    if (!ORIGIN_ERROR.test(e.description ?? "") || !matches(e.client_name ?? "", str(p, "client"))) continue;
     const host = hostOf(/(https?:\/\/[^\s'"]+)/.exec(e.description ?? "")?.[1]) || hostOf(e.details?.qs?.redirect_uri);
-    if (host) errorsByHost.set(host, (errorsByHost.get(host) ?? 0) + 1);
+    if (host) errorsBy.set(`${e.client_name ?? "?"}	${host}`, (errorsBy.get(`${e.client_name ?? "?"}	${host}`) ?? 0) + 1);
   }
   const rows = [];
   for (const c of clients) {
@@ -1915,24 +1957,27 @@ async function origins(args) {
       const host = origin.replace(/^https?:\/\//, "");
       const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host) || /\.localhost(:\d+)?$/.test(host);
       const missing = allows(c.web_origins, origin) ? "" : "web_origins";
-      const errs = errorsByHost.get(host) ?? 0;
+      const errs = errorsBy.get(`${c.name ?? "?"}	${host}`) ?? 0;
       if (!missing && !errs && !bool(p, "all")) continue;
       if (local && !errs && !bool(p, "all")) continue;
       rows.push({ client: c.name ?? "?", origin, missing_from: missing || "-", errors: errs });
     }
   }
-  for (const [host, n] of errorsByHost) {
-    if (!rows.some((r) => String(r.origin).endsWith(`//${host}`))) rows.push({ client: "(not in any callback list)", origin: host, missing_from: "callbacks", errors: n });
+  for (const [key, n] of errorsBy) {
+    const [name, host] = key.split("	");
+    if (!rows.some((r) => r.client === name && String(r.origin).endsWith(`//${host}`))) rows.push({ client: name, origin: host, missing_from: "callbacks", errors: n });
   }
   rows.sort((a, b) => Number(b.errors) - Number(a.errors) || String(a.origin).localeCompare(String(b.origin)));
-  const missingCount = rows.filter((r) => r.missing_from !== "-").length;
+  const webMissing = rows.filter((r) => r.missing_from === "web_origins").length;
+  const cbMissing = rows.filter((r) => r.missing_from === "callbacks").length;
+  const errTotal = rows.reduce((n, r) => n + Number(r.errors), 0);
   const out = {
     window: w.label,
-    count: `${missingCount} callback ${missingCount === 1 ? "origin" : "origins"} not allowed as web origins, ${[...errorsByHost.values()].reduce((a, b) => a + b, 0)} origin or callback errors in the window${capped ? " (PARTIAL)" : ""}`,
+    count: `${webMissing} callback ${webMissing === 1 ? "origin" : "origins"} not in Allowed Web Origins, ${cbMissing} ${cbMissing === 1 ? "site" : "sites"} sent to Auth0 but not in Allowed Callback URLs, ${errTotal} origin or callback ${errTotal === 1 ? "error" : "errors"} in the window${capped ? " (PARTIAL)" : ""}`,
     origins: rows.length ? rows : "none: every callback origin is also an allowed web origin, and no origin errors"
   };
   const help = [];
-  if (missingCount) help.push("Silent login (getTokenSilently / web_message) from a site whose origin is not in Allowed Web Origins fails; rows with errors show it happening, rows with 0 errors may be callbacks no browser app uses. Fix in the dashboard: Applications > <app> > Settings > Allowed Web Origins");
+  if (webMissing) help.push("Silent login (getTokenSilently / web_message) from a site whose origin is not in Allowed Web Origins fails; rows with errors show it happening, rows with 0 errors may be callbacks no browser app uses. Fix in the dashboard: Applications > <app> > Settings > Allowed Web Origins");
   if (clientsCapped) help.push("PARTIAL: only the first 1000 applications were read");
   if (!bool(p, "all")) help.push("localhost origins without errors are left out: --all shows every callback origin");
   out.help = help;
@@ -1942,7 +1987,10 @@ async function search(args) {
   const p = parseArgs(args, SPECS.search);
   const w = windowFrom(p.flags, "1h");
   const types = str(p, "type")?.split(",").map((t) => t.trim()).filter(Boolean);
-  const q = windowQuery(w, [types?.length ? typesQuery(types) : "", str(p, "q") ? `(${str(p, "q")})` : ""].filter(Boolean).join(" AND "));
+  const bad = types?.find((t) => !/^[a-z_]+$/.test(t));
+  if (bad) throw new AxiError(`--type "${bad}" is not an event type code`, "VALIDATION_ERROR", [`Codes look like fp, f, fsa, s, slo: run \`${cmd()} search --help\``]);
+  const extra = checkedQuery(str(p, "q"));
+  const q = windowQuery(w, [types?.length ? typesQuery(types) : "", extra ? `(${extra})` : ""].filter(Boolean).join(" AND "));
   const { logs, capped } = await fetchLogs(q);
   const grep = str(p, "grep")?.toLowerCase();
   const raw = bool(p, "raw");
@@ -1959,7 +2007,7 @@ async function search(args) {
     events: rows.length ? rows : "none"
   };
   const help = partialHelp(capped);
-  if (hits.length > limit) help.push(`Raise --limit to see more than ${limit}`);
+  if (hits.length > limit) help.push(`Showing ${limit} of ${hits.length}: run \`${again("search", args, "limit", Math.min(hits.length, 1e3))}\` for all`);
   if (rows.length) help.push(`Run \`${cmd()} login <id>\` for one event and its Actions`);
   if (!types?.length) help.push(`Types: ${Object.keys(TYPES).slice(0, 12).map((t) => `${t} (${label(t)})`).join(", ")}...`);
   out.help = help;
@@ -2052,7 +2100,7 @@ commands[5]{command,description}:
   origins,"callback URLs whose site is not an allowed web origin (breaks silent login), with the origin errors they caused"
   search,"log events by type, Lucene query or text, newest first"
 Read-only: it sends only GET requests to the Auth0 Management API (plus the token exchange).
-It never prints user names, emails, IPs, user agents or locations: users appear as u-<hash>, and free text is redacted unless --raw.
+Structured fields with user names, emails, IPs, user agents or locations are never printed: users appear as u-<hash>. Free text (descriptions, errors, Action console lines) is pattern-redacted unless --raw.
 Configuration: AUTH0_AXI_DOMAIN, AUTH0_AXI_CLIENT_ID, AUTH0_AXI_CLIENT_SECRET (or AUTH0_AXI_TOKEN), from the environment or ~/.config/auth0-axi/env.
 Auth0 keeps logs for a limited time (one to thirty days, by plan); routine silent-auth "Login required" checks are counted, not listed.
 examples:
@@ -2115,7 +2163,7 @@ examples:
   }
 });
 
-// node_modules/axi-sdk-js/dist/fast-path.js
+// ../../auth0-axi/node_modules/axi-sdk-js/dist/fast-path.js
 function tryFastPath(argv, options) {
   if (argv.length !== 1) {
     return false;

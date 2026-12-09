@@ -6,7 +6,7 @@
 //
 // tasks.json: [{ "id", "prompt", "files": { "<name in workspace>": "<source path>" }, "expect": ["<regex>", ...] }]
 // Every run gets a fresh temp workspace holding only that task's files. Both conditions get the
-// identical prompt and tools; the axi run differs only by `--plugin-dir` (session hook + skill).
+// identical prompt and tools; the axi run differs only by `--plugin-dir` (the skill; this plugin has no hook).
 // User settings, MCP servers and other plugins are left out of both.
 //
 // Auth0: both conditions get the same read-only token, minted once here from AUTH0_AXI_* (environment or

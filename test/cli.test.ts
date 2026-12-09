@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtempSync, readdirSync, statSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -75,7 +75,7 @@ describe("failures", () => {
     expect(r.code).toBe(0);
     expect(r.out).toContain("7 failed events in 4 causes, plus 2 routine silent-auth checks left out");
     expect(r.out).toMatch(/wrong password: Wrong email or password\.",2,/);
-    expect(r.out).toContain("EnrichProfile: user lookup FAILED for <email> from <ip>: timeout after 10s (ran 10.4s) [2] | EnrichProfile: profile service returned 503 for <email> [1]");
+    expect(r.out).toContain("EnrichProfile: user lookup FAILED for <email> from <ip>: timeout after 10s -> access DENIED: no profile for <email> (ran 10.4s) [2] | EnrichProfile: profile service returned 503 for <email> [1]");
     expect(r.out).toContain("app_hosts: beta.shop.example.com");
     expect(r.out).toContain("origins` to see which client settings miss those hosts");
   });
@@ -90,6 +90,16 @@ describe("failures", () => {
     expect(fake!.requests.filter((x) => x === "GET /api/v2/actions/executions/exec-denied")).toHaveLength(2);
     expect(fake!.requests).toContain("GET /api/v2/actions/executions/exec-denied-503");
     expect(fake!.requests).not.toContain("GET /api/v2/actions/executions/exec-ok");
+  });
+});
+
+describe("Action lookups", () => {
+  it("reads at most ten Action runs, and says so where it stopped instead of showing '-'", async () => {
+    const r = await run(["failures", "--since", "2h"], { mode: "denials" });
+    expect(fake!.requests.filter((x) => x.startsWith("GET /api/v2/actions/executions/"))).toHaveLength(10);
+    expect(r.out).toContain("(from 1 of 3 runs)");
+    expect(r.out).toMatch(/\(3 Action runs not read: run `[^`]+ login 9002026\d+`\)/);
+    expect(r.out).not.toMatch(/,"-","9002026/);
   });
 });
 
@@ -124,12 +134,26 @@ describe("origins", () => {
     const r = await run(["origins"]);
     expect(r.out).toMatch(/Shop Web,"https:\/\/beta\.shop\.example\.com","-",1/);
     expect(r.out).toMatch(/Admin Portal,"https:\/\/admin\.example\.com",web_origins,0/);
-    expect(r.out).toMatch(/\(not in any callback list\),"localhost:5174",callbacks,1/);
     expect(r.out).not.toContain("eu.shop.example.com");
     expect(r.out).not.toContain("localhost:3000");
     expect(r.out).not.toContain("Backend Job");
     const all = await run(["origins", "--all"]);
     expect(all.out).toContain("localhost:3000");
+  });
+});
+
+describe("origins per application", () => {
+  it("--client shows only that application's rows and errors", async () => {
+    const r = await run(["origins", "--client", "Admin Portal"]);
+    expect(r.out).toMatch(/Admin Portal,"https:\/\/admin\.example\.com",web_origins,0/);
+    expect(r.out).not.toContain("beta.shop");
+    expect(r.out).not.toContain("localhost:5174");
+    expect(r.out).toContain("1 callback origin not in Allowed Web Origins, 0 sites sent to Auth0 but not in Allowed Callback URLs, 0 origin or callback errors");
+  });
+
+  it("attributes an error host outside every callback list to the application that sent it", async () => {
+    const r = await run(["origins"]);
+    expect(r.out).toMatch(/Shop Web,"localhost:5174",callbacks,1/);
   });
 });
 
@@ -147,6 +171,46 @@ describe("search", () => {
     expect(r.out).toContain("5 of 1000+ matching events (PARTIAL)");
     expect(r.out).toContain("Narrow --since/--until");
     expect(fake!.requests.filter((x) => x === "GET /api/v2/logs")).toHaveLength(10);
+  });
+});
+
+describe("input checks", () => {
+  it("refuses --q with unbalanced parentheses and --type values that are not codes, before any request", async () => {
+    const q = await run(["search", "--q", "type:s) OR (type:f"]);
+    expect(q.code).toBe(2);
+    expect(q.out).toContain("--q has unbalanced parentheses");
+    const t = await run(["search", "--type", "fp,f OR x"]);
+    expect(t.code).toBe(2);
+    expect(fake!.requests).toHaveLength(0);
+  });
+
+  it("accepts parentheses inside quoted values", async () => {
+    const r = await run(["search", "--since", "2h", "--q", 'client_name:"Shop (web)"']);
+    expect(r.code).toBe(0);
+  });
+
+  it("refuses a non-local AUTH0_AXI_BASE_URL, so the secret cannot be sent elsewhere", async () => {
+    const r = await run(["failures"], { env: { AUTH0_AXI_BASE_URL: "https://evil.example.net" } });
+    expect(r.code).toBe(2);
+    expect(r.out).toContain("only for a local test tenant");
+    expect(r.out).not.toContain(SECRET);
+  });
+
+  it("gives the next step as a complete command", async () => {
+    const r = await run(["search", "--since", "2h", "--limit", "1"]);
+    expect(r.out).toMatch(/run `[^`]+ search --since 2h --limit \d+` for all/);
+  });
+});
+
+describe("token cache permissions", () => {
+  it("locks a cache file that others can read back to 0600", async () => {
+    if (process.platform === "win32") return;
+    const cache = mkdtempSync(join(tmpdir(), "auth0-axi-cache-"));
+    await run(["search", "--since", "1h"], { cache });
+    const file = join(cache, readdirSync(cache)[0]);
+    chmodSync(file, 0o644);
+    await run(["search", "--since", "1h"], { cache });
+    expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 });
 
@@ -204,6 +268,17 @@ describe("AXI contract", () => {
     const r = await run(["--version"]);
     expect(r.out.trim()).toBe("0.1.0");
     expect(fake!.requests).toHaveLength(0);
+  });
+
+  it("answers --version about as fast as node starts", async () => {
+    const time = async (argv: string[]) => {
+      const t = process.hrtime.bigint();
+      await exec(process.execPath, argv);
+      return Number(process.hrtime.bigint() - t) / 1e6;
+    };
+    const floor = Math.min(await time(["-e", "1"]), await time(["-e", "1"]), await time(["-e", "1"]));
+    const ours = Math.min(await time([BIN, "--version"]), await time([BIN, "--version"]), await time([BIN, "--version"]));
+    expect(ours).toBeLessThan(floor * 3 + 150);
   });
 
   it("has help for every command", async () => {

@@ -36,7 +36,7 @@ commands[5]{command,description}:
   origins,"callback URLs whose site is not an allowed web origin (breaks silent login), with the origin errors they caused"
   search,"log events by type, Lucene query or text, newest first"
 Read-only: it sends only GET requests to the Auth0 Management API (plus the token exchange).
-It never prints user names, emails, IPs, user agents or locations: users appear as u-<hash>, and free text is redacted unless --raw.
+Structured fields with user names, emails, IPs, user agents or locations are never printed: users appear as u-<hash>. Free text (descriptions, errors, Action console lines) is pattern-redacted unless --raw.
 Configuration: AUTH0_AXI_DOMAIN, AUTH0_AXI_CLIENT_ID, AUTH0_AXI_CLIENT_SECRET (or AUTH0_AXI_TOKEN), from the environment or ~/.config/auth0-axi/env.
 Auth0 keeps logs for a limited time (one to thirty days, by plan); routine silent-auth "Login required" checks are counted, not listed.
 examples:

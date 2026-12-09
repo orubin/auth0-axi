@@ -177,12 +177,26 @@ export function actionRuns(x: Execution, raw = false): ActionRun[] {
 // Words that say why, or an HTTP error status ("returned 503", "status 401", "HTTP 500").
 const TELLING = /\b(denied|deny|failed|fail|error|timeout|timed out|refused|unauthori[sz]ed|forbidden|not found|invalid|exception)\b|\b(?:status|returned|http|code)\s*:?\s*[45]\d\d\b/i;
 
-/** One line on why an Action made a login fail: its error, or its last console line that says so. */
+const DECISION = /\b(denied|deny|blocked|rejected|refused|forbidden|not allowed)\b/i;
+// A line that says a step will be tried again is not why the login ended.
+const RETRY = /\b(retry|retrying|will retry|trying again|attempt \d+ of \d+)\b/i;
+
+/**
+ * One line on why an Action made a login fail. The Action's own error wins. Otherwise: the last console
+ * line that decides (denied, blocked...), with the last failure line before it as its cause, skipping
+ * lines that say they will retry; with no deciding line, the last failure line.
+ */
 export function actionReason(runs: ActionRun[]): string {
   for (const r of runs) {
-    const tellingLines = r.lines.filter((l) => TELLING.test(l));
-    const why = r.error || tellingLines[0] || "";
-    if (why) return `${r.action}: ${why}${Number.isFinite(r.ms) && r.ms >= 1000 ? ` (ran ${(r.ms / 1000).toFixed(1)}s)` : ""}`;
+    const ran = Number.isFinite(r.ms) && r.ms >= 1000 ? ` (ran ${(r.ms / 1000).toFixed(1)}s)` : "";
+    if (r.error) return `${r.action}: ${r.error}${ran}`;
+    const lines = r.lines.filter((l) => !RETRY.test(l));
+    let d = -1;
+    for (let i = lines.length - 1; i >= 0 && d < 0; i -= 1) if (DECISION.test(lines[i])) d = i;
+    let cause = -1;
+    for (let i = (d < 0 ? lines.length : d) - 1; i >= 0 && cause < 0; i -= 1) if (TELLING.test(lines[i]) && !DECISION.test(lines[i])) cause = i;
+    if (d >= 0) return `${r.action}: ${cause >= 0 ? `${lines[cause]} -> ` : ""}${lines[d]}${ran}`;
+    if (cause >= 0) return `${r.action}: ${lines[cause]}${ran}`;
   }
   return "";
 }

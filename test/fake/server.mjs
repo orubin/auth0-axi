@@ -132,6 +132,8 @@ function search(logs, q) {
 export async function startFake(mode = "") {
   let logs = buildLogs();
   if (mode === "many") logs = Array.from({ length: 1200 }, (_, i) => event("fp", 1 + i * 0.01, { description: "Wrong email or password." }));
+  // Five causes, three Action denials each: more than the ten Action lookups one command makes.
+  if (mode === "denials") logs = Array.from({ length: 15 }, (_, i) => event("f", 1 + i, { description: `Denied by policy ${"ABCDE"[i % 5]}`, details: { actions: { executions: ["exec-denied"] } } }));
   const state = { requests: [], mints: 0, limited: false, expired: false };
   const server = createServer((req, res) => {
     const url = new URL(req.url, "http://x");

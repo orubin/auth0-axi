@@ -33,8 +33,9 @@ export function windowFrom(flags: Record<string, unknown>, fallback: string, now
   };
   const since = pick(["since", "start"]);
   const until = pick(["until", "end"]);
-  const start = parseTime(since ?? fallback, now);
   const end = until ? parseTime(until, now) : now;
+  // Without --since the window reaches back the default length from its end, not from now.
+  const start = since !== undefined ? parseTime(since, now) : end === undefined ? undefined : parseTime(fallback, end);
   if (start === undefined) throw new AxiError(`cannot read --since "${since}"`, "VALIDATION_ERROR", ["Use 15m, 2h, 3d, an ISO time like 2026-01-05T10:00:00Z, or epoch ms"]);
   if (end === undefined) throw new AxiError(`cannot read --until "${until}"`, "VALIDATION_ERROR", ["Use 15m, 2h, 3d, an ISO time, or epoch ms"]);
   if (start >= end) throw new AxiError("the window is empty: --since is not before --until", "VALIDATION_ERROR", ["Swap them, or widen --since"]);

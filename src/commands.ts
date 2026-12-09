@@ -96,7 +96,31 @@ const when = (iso: string) => `${day(iso)} ${clock(iso)}`;
 const matches = (value: string, wanted: string | undefined) => !wanted || value.toLowerCase() === wanted.toLowerCase();
 
 function partialHelp(capped: boolean): string[] {
-  return capped ? [`PARTIAL: Auth0 returns at most ${MAX_RESULTS} log events per search and this window has more. Narrow --since/--until`] : [];
+  return capped ? [`PARTIAL: Auth0 returns at most ${MAX_RESULTS} log events per search, and this window reached that limit (it may hold more). Narrow --since/--until`] : [];
+}
+
+/** The same command again with one flag changed, as a complete line to run. */
+export function again(command: string, args: string[], flag: string, value: string | number): string {
+  const kept: string[] = [];
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === `--${flag}`) i += 1;
+    else if (!args[i].startsWith(`--${flag}=`)) kept.push(args[i]);
+  }
+  const q = (a: string) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, "'\\''")}'`);
+  return `${cmd()} ${command} ${[...kept, `--${flag}`, String(value)].map(q).join(" ")}`;
+}
+
+/** --q goes inside the window's AND: unbalanced parentheses could end that group early. */
+function checkedQuery(q: string | undefined): string | undefined {
+  if (q === undefined) return undefined;
+  let depth = 0;
+  for (const ch of q.replace(/"(?:[^"\\]|\\.)*"/g, "")) {
+    if (ch === "(") depth += 1;
+    if (ch === ")") depth -= 1;
+    if (depth < 0) break;
+  }
+  if (depth !== 0) throw new AxiError("--q has unbalanced parentheses", "VALIDATION_ERROR", ["Balance them, or quote values that contain parentheses"]);
+  return q;
 }
 
 // ---------------------------------------------------------------------------
@@ -182,9 +206,13 @@ export async function failures(args: string[]): Promise<Out> {
   const reasons = new Map<string, string>();
   let budget = ACTION_LOOKUPS;
   for (const g of sorted) {
-    if (budget <= 0) break;
     const runs = g.withActions.filter((r) => /^(login failed|code exchange failed)$/.test(r.what)).sort((a, b) => b.time.localeCompare(a.time));
     if (!runs.length) continue;
+    if (budget <= 0) {
+      // Out of lookups: say an Action ran, so "-" never reads as "no Action".
+      reasons.set(g.cause, `(${runs.length} Action ${runs.length === 1 ? "run" : "runs"} not read: run \`${cmd()} login ${runs[0].id}\`)`);
+      continue;
+    }
     const seen = new Map<string, number>();
     let read = 0;
     for (const r of runs.slice(0, Math.min(PER_GROUP, budget))) {
@@ -219,14 +247,14 @@ export async function failures(args: string[]): Promise<Out> {
       last: when(g.last),
       orgs: [...g.orgs].sort((a, b) => b[1] - a[1]).map(([o, n]) => (g.orgs.size > 1 ? `${o} ${n}` : o)).join(", "),
       users: g.users.size,
-      action: cut(reasons.get(g.cause) || "-", 200),
+      action: cut(reasons.get(g.cause) || "-", 300),
       example: g.example.id,
     }));
   }
   const hosts = sorted.flatMap((g) => [...g.hosts]);
   if (hosts.length) out.app_hosts = [...new Set(hosts)].join(", ");
   const help = partialHelp(capped);
-  if (sorted.length > limit) help.push(`Showing ${limit} of ${sorted.length} causes: raise --limit`);
+  if (sorted.length > limit) help.push(`Showing ${limit} of ${sorted.length} causes: run \`${again("failures", args, "limit", sorted.length)}\` for all`);
   if (sorted.length) help.push(`Run \`${cmd()} login <example>\` for one failure's full story, including every Action's console output`);
   if (sorted.some((g) => /origin|callback url|redirect_uri/i.test(g.cause))) help.push(`Run \`${cmd()} origins\` to see which client settings miss those hosts`);
   if (help.length) out.help = help;
@@ -334,11 +362,12 @@ export async function origins(args: string[]): Promise<Out> {
     }
   }
   const { logs, capped } = await fetchLogs(windowQuery(w, typesQuery(FAIL_TYPES)));
-  const errorsByHost = new Map<string, number>();
+  // Origin and callback errors per application and host, so --client sees only its own.
+  const errorsBy = new Map<string, number>();
   for (const e of logs) {
-    if (!ORIGIN_ERROR.test(e.description ?? "")) continue;
+    if (!ORIGIN_ERROR.test(e.description ?? "") || !matches(e.client_name ?? "", str(p, "client"))) continue;
     const host = hostOf(/(https?:\/\/[^\s'"]+)/.exec(e.description ?? "")?.[1]) || hostOf(e.details?.qs?.redirect_uri);
-    if (host) errorsByHost.set(host, (errorsByHost.get(host) ?? 0) + 1);
+    if (host) errorsBy.set(`${e.client_name ?? "?"}\t${host}`, (errorsBy.get(`${e.client_name ?? "?"}\t${host}`) ?? 0) + 1);
   }
   const rows: Out[] = [];
   for (const c of clients) {
@@ -353,24 +382,27 @@ export async function origins(args: string[]): Promise<Out> {
       const host = origin.replace(/^https?:\/\//, "");
       const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host) || /\.localhost(:\d+)?$/.test(host);
       const missing = allows(c.web_origins, origin) ? "" : "web_origins";
-      const errs = errorsByHost.get(host) ?? 0;
+      const errs = errorsBy.get(`${c.name ?? "?"}\t${host}`) ?? 0;
       if (!missing && !errs && !bool(p, "all")) continue;
       if (local && !errs && !bool(p, "all")) continue;
       rows.push({ client: c.name ?? "?", origin, missing_from: missing || "-", errors: errs });
     }
   }
-  for (const [host, n] of errorsByHost) {
-    if (!rows.some((r) => String(r.origin).endsWith(`//${host}`))) rows.push({ client: "(not in any callback list)", origin: host, missing_from: "callbacks", errors: n });
+  for (const [key, n] of errorsBy) {
+    const [name, host] = key.split("\t");
+    if (!rows.some((r) => r.client === name && String(r.origin).endsWith(`//${host}`))) rows.push({ client: name, origin: host, missing_from: "callbacks", errors: n });
   }
   rows.sort((a, b) => Number(b.errors) - Number(a.errors) || String(a.origin).localeCompare(String(b.origin)));
-  const missingCount = rows.filter((r) => r.missing_from !== "-").length;
+  const webMissing = rows.filter((r) => r.missing_from === "web_origins").length;
+  const cbMissing = rows.filter((r) => r.missing_from === "callbacks").length;
+  const errTotal = rows.reduce((n, r) => n + Number(r.errors), 0);
   const out: Out = {
     window: w.label,
-    count: `${missingCount} callback ${missingCount === 1 ? "origin" : "origins"} not allowed as web origins, ${[...errorsByHost.values()].reduce((a, b) => a + b, 0)} origin or callback errors in the window${capped ? " (PARTIAL)" : ""}`,
+    count: `${webMissing} callback ${webMissing === 1 ? "origin" : "origins"} not in Allowed Web Origins, ${cbMissing} ${cbMissing === 1 ? "site" : "sites"} sent to Auth0 but not in Allowed Callback URLs, ${errTotal} origin or callback ${errTotal === 1 ? "error" : "errors"} in the window${capped ? " (PARTIAL)" : ""}`,
     origins: rows.length ? rows : "none: every callback origin is also an allowed web origin, and no origin errors",
   };
   const help = [];
-  if (missingCount) help.push("Silent login (getTokenSilently / web_message) from a site whose origin is not in Allowed Web Origins fails; rows with errors show it happening, rows with 0 errors may be callbacks no browser app uses. Fix in the dashboard: Applications > <app> > Settings > Allowed Web Origins");
+  if (webMissing) help.push("Silent login (getTokenSilently / web_message) from a site whose origin is not in Allowed Web Origins fails; rows with errors show it happening, rows with 0 errors may be callbacks no browser app uses. Fix in the dashboard: Applications > <app> > Settings > Allowed Web Origins");
   if (clientsCapped) help.push("PARTIAL: only the first 1000 applications were read");
   if (!bool(p, "all")) help.push("localhost origins without errors are left out: --all shows every callback origin");
   out.help = help;
@@ -384,7 +416,10 @@ export async function search(args: string[]): Promise<Out> {
   const p = parseArgs(args, SPECS.search);
   const w = windowFrom(p.flags, "1h");
   const types = str(p, "type")?.split(",").map((t) => t.trim()).filter(Boolean);
-  const q = windowQuery(w, [types?.length ? typesQuery(types) : "", str(p, "q") ? `(${str(p, "q")})` : ""].filter(Boolean).join(" AND "));
+  const bad = types?.find((t) => !/^[a-z_]+$/.test(t));
+  if (bad) throw new AxiError(`--type "${bad}" is not an event type code`, "VALIDATION_ERROR", [`Codes look like fp, f, fsa, s, slo: run \`${cmd()} search --help\``]);
+  const extra = checkedQuery(str(p, "q"));
+  const q = windowQuery(w, [types?.length ? typesQuery(types) : "", extra ? `(${extra})` : ""].filter(Boolean).join(" AND "));
   const { logs, capped } = await fetchLogs(q);
   const grep = str(p, "grep")?.toLowerCase();
   const raw = bool(p, "raw");
@@ -401,7 +436,7 @@ export async function search(args: string[]): Promise<Out> {
     events: rows.length ? rows : "none",
   };
   const help = partialHelp(capped);
-  if (hits.length > limit) help.push(`Raise --limit to see more than ${limit}`);
+  if (hits.length > limit) help.push(`Showing ${limit} of ${hits.length}: run \`${again("search", args, "limit", Math.min(hits.length, 1000))}\` for all`);
   if (rows.length) help.push(`Run \`${cmd()} login <id>\` for one event and its Actions`);
   if (!types?.length) help.push(`Types: ${Object.keys(TYPES).slice(0, 12).map((t) => `${t} (${label(t)})`).join(", ")}...`);
   out.help = help;

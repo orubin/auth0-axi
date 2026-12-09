@@ -3,9 +3,10 @@
 // client-credentials token counts against the tenant's monthly machine-to-machine quota.
 import { AxiError } from "axi-sdk-js";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { redactText } from "./redact.js";
 
 export interface Config {
   domain: string;
@@ -51,7 +52,17 @@ export function loadConfig(): Config {
       "Use a Machine-to-Machine app with read:logs, read:actions, read:clients and read:organizations on the Auth0 Management API, and nothing else",
     ]);
   }
-  return { domain, base: process.env.AUTH0_AXI_BASE_URL?.replace(/\/+$/, "") ?? `https://${domain}`, clientId, clientSecret, token };
+  return { domain, base: testBase() ?? `https://${domain}`, clientId, clientSecret, token };
+}
+
+/** AUTH0_AXI_BASE_URL points the tool at a local fake tenant for tests; any other host is refused, so it can never send the secret elsewhere. */
+function testBase(): string | undefined {
+  const base = process.env.AUTH0_AXI_BASE_URL?.replace(/\/+$/, "");
+  if (!base) return undefined;
+  if (!/^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(base)) {
+    throw new AxiError("AUTH0_AXI_BASE_URL is only for a local test tenant (http://127.0.0.1:<port>)", "VALIDATION_ERROR", ["Unset AUTH0_AXI_BASE_URL and set AUTH0_AXI_DOMAIN"]);
+  }
+  return base;
 }
 
 // ---------------------------------------------------------------------------
@@ -70,7 +81,10 @@ function cacheFile(cfg: Config): string {
 
 function readCached(cfg: Config): string | undefined {
   try {
-    const c = JSON.parse(readFileSync(cacheFile(cfg), "utf8")) as Cached;
+    const file = cacheFile(cfg);
+    // A cache file others can read (copied or restored with loose permissions) is locked down first.
+    if ((statSync(file).mode & 0o077) !== 0) chmodSync(file, 0o600);
+    const c = JSON.parse(readFileSync(file, "utf8")) as Cached;
     return c.expires_at - Date.now() > 5 * 60_000 ? c.access_token : undefined;
   } catch {
     return undefined;
@@ -181,7 +195,7 @@ export class Auth0 {
       ]);
     }
     if (res.status === 404) throw new AxiError(`not found: ${path}`, "NOT_FOUND", ["Check the id: log ids come from `failures` or `search`"]);
-    if (res.status === 400) throw new AxiError(`Auth0 rejected the request: ${(body.message ?? "").slice(0, 200)}`, "AUTH0_INVALID", ["Check the --q search syntax (Lucene, e.g. type:fp AND client_name:\"My App\")"]);
+    if (res.status === 400) throw new AxiError(`Auth0 rejected the request: ${redactText((body.message ?? "").slice(0, 200))}`, "AUTH0_INVALID", ["Check the --q search syntax (Lucene, e.g. type:fp AND client_name:\"My App\")"]);
     throw new AxiError(`Auth0 request failed (${res.status})`, "AUTH0_ERROR", ["Try again in a minute"]);
   }
 }

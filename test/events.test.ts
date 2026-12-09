@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseEnvFile } from "../src/auth0.js";
 import { originOf } from "../src/commands.js";
+import { windowFrom } from "../src/time.js";
 import { actionReason, actionRuns, causeKey, hostOf, isRoutine, pseudonym, toRecord, type RawLog } from "../src/events.js";
 import { parseTime } from "../src/time.js";
 
@@ -73,12 +74,22 @@ describe("Action runs", () => {
     const runs = actionRuns(x);
     expect(runs[0].ms).toBe(10501);
     expect(runs[0].lines[1]).toBe("lookup FAILED for <email>: timeout after 10s");
-    expect(actionReason(runs)).toBe("EnrichProfile: lookup FAILED for <email>: timeout after 10s (ran 10.5s)");
+    expect(actionReason(runs)).toBe("EnrichProfile: lookup FAILED for <email>: timeout after 10s -> access DENIED: no profile (ran 10.5s)");
   });
 
   it("prefers the Action's own error over its console", () => {
     const runs = actionRuns({ results: [{ action_name: "Gate", error: { message: "TypeError: cannot read 'tenant'" }, response: { logs: "starting\n" } }] });
     expect(actionReason(runs)).toBe("Gate: TypeError: cannot read 'tenant'");
+  });
+
+  it("does not take a retried step for the reason, and reports the final decision", () => {
+    const runs = actionRuns({ results: [{ action_name: "Gate", response: { logs: "lookup failed once, retrying\nlookup ok\naccess DENIED: account suspended\n" } }] });
+    expect(actionReason(runs)).toBe("Gate: access DENIED: account suspended");
+  });
+
+  it("with no deciding line, reports the last failure", () => {
+    const runs = actionRuns({ results: [{ action_name: "Gate", response: { logs: "cache miss error\nprofile fetch failed: status 502\n" } }] });
+    expect(actionReason(runs)).toBe("Gate: profile fetch failed: status 502");
   });
 
   it("counts an HTTP error status as a reason", () => {
@@ -104,6 +115,11 @@ describe("small parts", () => {
     expect(hostOf("not a url")).toBe("");
     expect(originOf("https://a.example.com/cb")).toBe("https://a.example.com");
     expect(originOf("https://*.example.com/cb")).toBe("https://*.example.com");
+  });
+
+  it("with --until alone, reaches back the default length from --until, not from now", () => {
+    const w = windowFrom({ until: "2026-01-05T10:00:00Z" }, "24h", Date.parse("2026-01-09T00:00:00Z"));
+    expect(new Date(w.start).toISOString()).toBe("2026-01-04T10:00:00.000Z");
   });
 
   it("reads windows in UTC and rejects impossible dates", () => {

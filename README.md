@@ -30,7 +30,7 @@ When logins fail, an agent reading Auth0 by hand runs into four things at once:
 How it works:
 
 - **Read-only.** It sends only GET requests to the Management API; the one POST is the token exchange. A test fails if any other method appears.
-- **Private by allowlist.** Only named fields ever reach the output. User names, emails, IPs, user agents and locations are never printed; a user shows as `u-<hash>`, the same hash on every row (an unsalted hash of the user id: it keeps names out of the transcript, but someone holding the tenant's user list could match it). Free text (descriptions, error messages, Action console lines) is redacted unless `--raw`.
+- **Private by allowlist.** Only named fields ever reach the output. The user name, email, IP, user agent and location fields are never printed; a user shows as `u-<hash>`, the same hash on every row (an unsalted hash of the user id: it keeps names out of the transcript, but someone holding the tenant's user list could match it). Free text (descriptions, error messages, Action console lines) is redacted unless `--raw`.
 - **Polite to a shared tenant.** One request at a time, 429 waited out with Auth0's reset header, and the token cached in a `0600` file, since every new machine-to-machine token counts against the tenant's monthly quota.
 
 ## Benchmark
