@@ -1,0 +1,12 @@
+{
+  "name": "auth0-axi",
+  "owner": { "name": "Or Rubin", "url": "https://github.com/orubin" },
+  "description": "Auth0 for coding agents, built on the AXI principles.",
+  "plugins": [
+    {
+      "name": "auth0-axi",
+      "source": "./",
+      "description": "Auth0 for agents: failed logins by cause with the Action's reason, one login's story, web-origin gaps. Read-only."
+    }
+  ]
+}

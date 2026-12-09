@@ -1,0 +1,19 @@
+{
+  "name": "auth0-axi",
+  "version": "0.1.0",
+  "description": "Auth0 for agents: failed logins grouped by cause with the Action's reason inline, one login's story, and callback vs web-origin gaps. Read-only, personal data never printed.",
+  "author": {
+    "name": "Or Rubin",
+    "url": "https://github.com/orubin"
+  },
+  "homepage": "https://github.com/orubin/auth0-axi",
+  "repository": "https://github.com/orubin/auth0-axi",
+  "license": "MIT",
+  "keywords": [
+    "auth0",
+    "logs",
+    "actions",
+    "axi",
+    "toon"
+  ]
+}

@@ -1,0 +1,384 @@
+import { AxiError } from "axi-sdk-js";
+import { realpathSync } from "node:fs";
+import { delimiter, join } from "node:path";
+import { bool, num, parseArgs, str, type CommandSpec } from "./args.js";
+import { Auth0, loadConfig } from "./auth0.js";
+import { actionReason, actionRuns, causeKey, FAIL_TYPES, hostOf, isRoutine, label, LOG_FIELDS, TYPES, toRecord, type Execution, type LogRecord, type RawLog } from "./events.js";
+import { TIME_FLAGS, windowFrom, type Window } from "./time.js";
+import { truncate } from "./util.js";
+
+export const BIN = "auth0-axi";
+type Out = Record<string, unknown>;
+
+export const SPECS = {
+  failures: {
+    name: "failures",
+    flags: { ...TIME_FLAGS, org: "string", client: "string", limit: "number", raw: "boolean", full: "boolean" },
+    maxPositionals: 0,
+    usage: `${BIN} failures [--since 24h] [--until <time>] [--org <name>] [--client <name>] [--limit <n>] [--full] [--raw]`,
+  },
+  login: { name: "login", flags: { raw: "boolean", full: "boolean" }, maxPositionals: 1, usage: `${BIN} login <log-id> [--full] [--raw]` },
+  origins: {
+    name: "origins",
+    flags: { ...TIME_FLAGS, client: "string", all: "boolean" },
+    maxPositionals: 0,
+    usage: `${BIN} origins [--client <name>] [--since 24h] [--all]`,
+  },
+  search: {
+    name: "search",
+    flags: { ...TIME_FLAGS, type: "string", q: "string", grep: "string", org: "string", limit: "number", raw: "boolean", full: "boolean" },
+    maxPositionals: 0,
+    usage: `${BIN} search [--since 1h] [--until <time>] [--type fp,f] [--q '<lucene>'] [--grep <text>] [--org <name>] [--limit <n>] [--full] [--raw]`,
+  },
+} satisfies Record<string, CommandSpec>;
+
+let cached: string | undefined;
+/** How to call this tool again: `auth0-axi` when it is on PATH, else `node '<this file>'`. */
+export function cmd(): string {
+  if (cached) return cached;
+  const self = process.argv[1] ? safeRealpath(process.argv[1]) : undefined;
+  cached = BIN;
+  if (self) {
+    const onPath = (process.env.PATH ?? "").split(delimiter).some((d) => d && safeRealpath(join(d, BIN)) === self);
+    if (!onPath) cached = self.includes("'") ? `node "${self}"` : `node '${self}'`;
+  }
+  return cached;
+}
+function safeRealpath(p: string): string | undefined {
+  try {
+    return realpathSync(p);
+  } catch {
+    return undefined;
+  }
+}
+
+let client: Auth0 | undefined;
+/** The process-wide client (tests read its call log). */
+export function api(): Auth0 {
+  client ??= new Auth0(loadConfig());
+  return client;
+}
+
+// ---------------------------------------------------------------------------
+// Reading logs in a window.
+
+const PAGE = 100;
+// shortcut: Auth0's page-based log search stops at 1000 results; checkpoint paging would go further but
+// ignores the q filter (checked live), so a busier window is marked PARTIAL instead. Upgrade if a tenant needs it.
+const MAX_RESULTS = 1000;
+
+const isoQ = (t: number) => new Date(t).toISOString().replace(/\.\d{3}Z$/, "Z");
+
+export function windowQuery(w: Window, extra?: string): string {
+  return [`date:[${isoQ(w.start)} TO ${isoQ(w.end)}]`, extra].filter(Boolean).join(" AND ");
+}
+
+/**
+ * Every event matching `q`, newest first. Auth0's `total` is not a count (checked live: it equals the
+ * page size whenever a page is full), so this pages until a short page and counts by itself.
+ */
+export async function fetchLogs(q: string): Promise<{ logs: RawLog[]; total: number; capped: boolean }> {
+  const logs: RawLog[] = [];
+  let full = false;
+  for (let page = 0; page * PAGE < MAX_RESULTS; page += 1) {
+    const batch = await api().get<RawLog[]>("logs", { q, page, per_page: PAGE, sort: "date:-1", fields: LOG_FIELDS, include_fields: true });
+    logs.push(...batch);
+    full = batch.length === PAGE;
+    if (!full) break;
+  }
+  return { logs, total: logs.length, capped: full && logs.length >= MAX_RESULTS };
+}
+
+const typesQuery = (types: string[]) => `type:(${types.join(" OR ")})`;
+const day = (iso: string) => iso.slice(5, 10);
+const clock = (iso: string) => iso.slice(11, 19);
+const when = (iso: string) => `${day(iso)} ${clock(iso)}`;
+const matches = (value: string, wanted: string | undefined) => !wanted || value.toLowerCase() === wanted.toLowerCase();
+
+function partialHelp(capped: boolean): string[] {
+  return capped ? [`PARTIAL: Auth0 returns at most ${MAX_RESULTS} log events per search and this window has more. Narrow --since/--until`] : [];
+}
+
+// ---------------------------------------------------------------------------
+// home
+
+export async function home(): Promise<Out> {
+  const a = api();
+  const { scopes, grant } = await a.scopes();
+  const writes = scopes.filter((s) => !s.startsWith("read:"));
+  const w = windowFrom({}, "24h");
+  const { logs, total, capped } = await fetchLogs(windowQuery(w));
+  const tally = (pred: (e: RawLog) => boolean) => logs.filter(pred).length;
+  const failed = logs.filter((e) => TYPES[e.type]?.[1] === "fail" && !isRoutine(e));
+  const orgs = new Map<string, number>();
+  for (const e of logs) if (e.type === "s") orgs.set(e.organization_name ?? "-", (orgs.get(e.organization_name ?? "-") ?? 0) + 1);
+  const out: Out = {
+    tenant: a.cfg.domain,
+    token: `${grant}, scopes: ${scopes.join(" ") || "(none)"}`,
+  };
+  if (writes.length) out.warning = `the token can also change the tenant (${writes.join(" ")}); this tool only reads, but a read-only app is safer`;
+  out.last_24h = {
+    events: `${total}${capped ? "+ (PARTIAL)" : ""}`,
+    logins_ok: tally((e) => e.type === "s"),
+    failed: failed.length,
+    routine_silent_auth: tally(isRoutine),
+    logins_by_org: [...orgs].sort((x, y) => y[1] - x[1]).map(([o, n]) => `${o} ${n}`).join(", ") || "none",
+  };
+  out.help = [
+    failed.length ? `Run \`${cmd()} failures --since 24h\` for the ${failed.length} failures grouped by cause, with the Action's reason` : `Run \`${cmd()} failures --since 7d\` to look further back`,
+    `Run \`${cmd()} origins\` to check callback URLs against allowed web origins`,
+  ];
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// failures
+
+interface Group {
+  cause: string;
+  count: number;
+  first: string;
+  last: string;
+  orgs: Map<string, number>;
+  hosts: Set<string>;
+  users: Set<string>;
+  example: LogRecord;
+  withActions: LogRecord[];
+}
+
+const ACTION_LOOKUPS = 10;
+
+export async function failures(args: string[]): Promise<Out> {
+  const p = parseArgs(args, SPECS.failures);
+  const w = windowFrom(p.flags, "24h");
+  const raw = bool(p, "raw");
+  const full = bool(p, "full");
+  const { logs, capped } = await fetchLogs(windowQuery(w, typesQuery(FAIL_TYPES)));
+  const scoped = logs.filter((e) => matches(e.organization_name ?? "-", str(p, "org")) && matches(e.client_name ?? "-", str(p, "client")));
+  const routine = scoped.filter(isRoutine).length;
+  const groups = new Map<string, Group>();
+  for (const e of scoped) {
+    if (isRoutine(e)) continue;
+    const r = toRecord(e, raw);
+    const key = causeKey(r);
+    const g: Group = groups.get(key) ?? { cause: key, count: 0, first: r.time, last: r.time, orgs: new Map(), hosts: new Set(), users: new Set(), example: r, withActions: [] };
+    g.count += 1;
+    if (r.time < g.first) g.first = r.time;
+    if (r.time > g.last) {
+      g.last = r.time;
+      g.example = r;
+    }
+    g.orgs.set(r.org, (g.orgs.get(r.org) ?? 0) + 1);
+    if (r.host !== "-") g.hosts.add(r.host);
+    if (r.user !== "-") g.users.add(r.user);
+    if (r.executions.length) g.withActions.push(r);
+    groups.set(key, g);
+  }
+  const sorted = [...groups.values()].sort((a, b) => b.count - a.count || b.last.localeCompare(a.last));
+  // The Action's own words, for failures an Action took part in: one lookup per group, ten at most.
+  const reasons = new Map<string, string>();
+  for (const g of sorted.slice(0, ACTION_LOOKUPS)) {
+    const r = g.withActions.sort((a, b) => b.time.localeCompare(a.time))[0];
+    if (!r || !/^(login failed|code exchange failed)$/.test(r.what)) continue;
+    try {
+      const x = await api().get<Execution>(`actions/executions/${encodeURIComponent(r.executions[0])}`);
+      reasons.set(g.cause, actionReason(actionRuns(x, raw)));
+    } catch (e) {
+      if (!(e instanceof AxiError) || e.code !== "NOT_FOUND") throw e;
+      reasons.set(g.cause, "(Action run no longer kept)");
+    }
+  }
+  const limit = num(p, "limit", 15);
+  const failedCount = sorted.reduce((n, g) => n + g.count, 0);
+  const cut = (s: string, n: number) => (full ? s : truncate(s, n).text);
+  const out: Out = {
+    window: w.label,
+    count: `${failedCount} failed ${failedCount === 1 ? "event" : "events"} in ${sorted.length} ${sorted.length === 1 ? "cause" : "causes"}${routine ? `, plus ${routine} routine silent-auth checks left out` : ""}${capped ? " (PARTIAL)" : ""}`,
+  };
+  if (!sorted.length) {
+    out.failures = "none";
+  } else {
+    out.failures = sorted.slice(0, limit).map((g) => ({
+      cause: cut(g.cause, 160),
+      count: g.count,
+      first: when(g.first),
+      last: when(g.last),
+      orgs: [...g.orgs].sort((a, b) => b[1] - a[1]).map(([o, n]) => (g.orgs.size > 1 ? `${o} ${n}` : o)).join(", "),
+      users: g.users.size,
+      action: cut(reasons.get(g.cause) || "-", 200),
+      example: g.example.id,
+    }));
+  }
+  const hosts = sorted.flatMap((g) => [...g.hosts]);
+  if (hosts.length) out.app_hosts = [...new Set(hosts)].join(", ");
+  const help = partialHelp(capped);
+  if (sorted.length > limit) help.push(`Showing ${limit} of ${sorted.length} causes: raise --limit`);
+  if (sorted.length) help.push(`Run \`${cmd()} login <example>\` for one failure's full story, including every Action's console output`);
+  if (sorted.some((g) => /origin|callback url|redirect_uri/i.test(g.cause))) help.push(`Run \`${cmd()} origins\` to see which client settings miss those hosts`);
+  if (help.length) out.help = help;
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// login: one log event and the Actions that ran for it
+
+export async function login(args: string[]): Promise<Out> {
+  const p = parseArgs(args, SPECS.login);
+  const id = p.positionals[0];
+  if (!id) throw new AxiError("a log id is required", "VALIDATION_ERROR", [`Usage: ${SPECS.login.usage}`, `Log ids are in the example column of \`${cmd()} failures\``]);
+  const raw = bool(p, "raw");
+  const full = bool(p, "full");
+  const e = await api().get<RawLog>(`logs/${encodeURIComponent(id)}`, { fields: LOG_FIELDS, include_fields: true });
+  const r = toRecord(e, raw);
+  const out: Out = {
+    event: {
+      time: r.time,
+      type: `${r.type} (${r.what})`,
+      org: r.org,
+      client: r.client,
+      connection: e.connection ?? "-",
+      app_host: r.host,
+      user: r.user,
+      text: full ? r.text : truncate(r.text, 400).text,
+    },
+  };
+  const runs = [];
+  for (const x of r.executions.slice(0, 5)) {
+    try {
+      runs.push(...actionRuns(await api().get<Execution>(`actions/executions/${encodeURIComponent(x)}`), raw));
+    } catch (err) {
+      if (!(err instanceof AxiError) || err.code !== "NOT_FOUND") throw err;
+    }
+  }
+  if (r.executions.length) {
+    out.actions = runs.length
+      ? runs.map((a) => ({ action: a.action, ran: Number.isFinite(a.ms) ? `${(a.ms / 1000).toFixed(1)}s` : "?", error: a.error || "-", console_lines: a.lines.length }))
+      : "the Action runs for this event are no longer kept";
+    const lines = runs.flatMap((a) => a.lines.map((l) => `${a.action}: ${l}`));
+    const shown = full ? lines : lines.slice(-20).map((l) => truncate(l, 300).text);
+    if (shown.length) out.console = shown;
+    const why = actionReason(runs);
+    if (why) out.reason = why;
+  } else {
+    out.actions = "none ran for this event";
+  }
+  out.help = [`Run \`${cmd()} search --since 24h --type ${r.type}${r.org !== "-" ? ` --org ${r.org}` : ""}\` for similar events`];
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// origins: callback hosts that the browser-side settings do not allow, and the errors they caused
+
+interface Client {
+  name?: string;
+  app_type?: string;
+  callbacks?: string[];
+  web_origins?: string[];
+  allowed_origins?: string[];
+  allowed_logout_urls?: string[];
+}
+
+const ORIGIN_ERROR = /registered origin|callback url mismatch|redirect_uri|origin .* is not allowed|web origin/i;
+
+export function originOf(url: string): string {
+  try {
+    const u = new URL(url.replace("*.", "wildcard."));
+    return `${u.protocol}//${u.host}`.replace("wildcard.", "*.");
+  } catch {
+    return "";
+  }
+}
+
+function allows(list: string[] | undefined, origin: string): boolean {
+  return (list ?? []).some((o) => {
+    const want = originOf(o) || o.replace(/\/+$/, "");
+    if (want === origin) return true;
+    // Auth0 allows one wildcard label: https://*.example.com matches https://shop.example.com.
+    if (want.includes("*.")) return new RegExp(`^${want.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&").replace("\\*\\.", "[^./]+\\.")}$`).test(origin);
+    return false;
+  });
+}
+
+export async function origins(args: string[]): Promise<Out> {
+  const p = parseArgs(args, SPECS.origins);
+  const w = windowFrom(p.flags, "24h");
+  const clients = await api().get<Client[]>("clients", {
+    fields: "name,app_type,callbacks,web_origins,allowed_origins,allowed_logout_urls",
+    include_fields: true,
+    per_page: 100,
+    page: 0,
+    is_global: false,
+  });
+  const { logs, capped } = await fetchLogs(windowQuery(w, typesQuery(FAIL_TYPES)));
+  const errorsByHost = new Map<string, number>();
+  for (const e of logs) {
+    if (!ORIGIN_ERROR.test(e.description ?? "")) continue;
+    const host = hostOf(/(https?:\/\/[^\s'"]+)/.exec(e.description ?? "")?.[1]) || hostOf(e.details?.qs?.redirect_uri);
+    if (host) errorsByHost.set(host, (errorsByHost.get(host) ?? 0) + 1);
+  }
+  const rows: Out[] = [];
+  for (const c of clients) {
+    if (!matches(c.name ?? "", str(p, "client"))) continue;
+    // Web origins matter where the browser talks to Auth0 itself: single-page and regular web apps.
+    if (!["spa", "regular_web"].includes(c.app_type ?? "")) continue;
+    const seen = new Set<string>();
+    for (const cb of c.callbacks ?? []) {
+      const origin = originOf(cb);
+      if (!origin || seen.has(origin)) continue;
+      seen.add(origin);
+      const host = origin.replace(/^https?:\/\//, "");
+      const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host) || /\.localhost(:\d+)?$/.test(host);
+      const missing = allows(c.web_origins, origin) ? "" : "web_origins";
+      const errs = errorsByHost.get(host) ?? 0;
+      if (!missing && !errs && !bool(p, "all")) continue;
+      if (local && !errs && !bool(p, "all")) continue;
+      rows.push({ client: c.name ?? "?", origin, missing_from: missing || "-", errors: errs });
+    }
+  }
+  for (const [host, n] of errorsByHost) {
+    if (!rows.some((r) => String(r.origin).endsWith(`//${host}`))) rows.push({ client: "(not in any callback list)", origin: host, missing_from: "callbacks", errors: n });
+  }
+  rows.sort((a, b) => Number(b.errors) - Number(a.errors) || String(a.origin).localeCompare(String(b.origin)));
+  const missingCount = rows.filter((r) => r.missing_from !== "-").length;
+  const out: Out = {
+    window: w.label,
+    count: `${missingCount} callback ${missingCount === 1 ? "origin" : "origins"} not allowed as web origins, ${[...errorsByHost.values()].reduce((a, b) => a + b, 0)} origin or callback errors in the window${capped ? " (PARTIAL)" : ""}`,
+    origins: rows.length ? rows : "none: every callback origin is also an allowed web origin, and no origin errors",
+  };
+  const help = [];
+  if (missingCount) help.push("A callback origin missing from Allowed Web Origins breaks silent login (getTokenSilently / web_message) from that site; add it in the dashboard: Applications > <app> > Settings > Allowed Web Origins");
+  if (!bool(p, "all")) help.push("localhost origins without errors are left out: --all shows every callback origin");
+  out.help = help;
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// search
+
+export async function search(args: string[]): Promise<Out> {
+  const p = parseArgs(args, SPECS.search);
+  const w = windowFrom(p.flags, "1h");
+  const types = str(p, "type")?.split(",").map((t) => t.trim()).filter(Boolean);
+  const q = windowQuery(w, [types?.length ? typesQuery(types) : "", str(p, "q") ? `(${str(p, "q")})` : ""].filter(Boolean).join(" AND "));
+  const { logs, capped } = await fetchLogs(q);
+  const grep = str(p, "grep")?.toLowerCase();
+  const raw = bool(p, "raw");
+  const full = bool(p, "full");
+  const hits = logs.filter((e) => matches(e.organization_name ?? "-", str(p, "org"))).filter((e) => !grep || `${e.description ?? ""} ${JSON.stringify(e.details?.error ?? "")}`.toLowerCase().includes(grep));
+  const limit = num(p, "limit", 50);
+  const rows = hits.slice(0, limit).map((e) => {
+    const r = toRecord(e, raw);
+    return { time: when(r.time), type: r.type, org: r.org, text: full ? r.text : truncate(r.text || r.what, 200).text, id: r.id };
+  });
+  const out: Out = {
+    window: w.label,
+    count: `${rows.length} of ${hits.length}${capped ? "+" : ""} matching events${capped ? " (PARTIAL)" : ""}, newest first`,
+    events: rows.length ? rows : "none",
+  };
+  const help = partialHelp(capped);
+  if (hits.length > limit) help.push(`Raise --limit to see more than ${limit}`);
+  if (rows.length) help.push(`Run \`${cmd()} login <id>\` for one event and its Actions`);
+  if (!types?.length) help.push(`Types: ${Object.keys(TYPES).slice(0, 12).map((t) => `${t} (${label(t)})`).join(", ")}...`);
+  out.help = help;
+  return out;
+}

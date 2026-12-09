@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 320" width="900" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+  <title>auth0-axi: Auth0 logs and Action runs in, causes and reasons out, people's data left behind</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8c959f"/>
+    </marker>
+  </defs>
+  <rect width="100%" height="100%" rx="12" fill="#ffffff" stroke="#e1e4e8"/>
+  <g font-size="15" font-weight="600" fill="#1f2328">
+    <rect x="20" y="30" width="220" height="62" rx="12" fill="#fff1e5" stroke="#eb5424" stroke-width="1.5"/>
+    <text x="38" y="58">GET /api/v2/logs</text>
+    <rect x="20" y="128" width="220" height="62" rx="12" fill="#fff1e5" stroke="#eb5424" stroke-width="1.5"/>
+    <text x="38" y="156">GET /actions/executions</text>
+    <rect x="20" y="226" width="220" height="62" rx="12" fill="#fff1e5" stroke="#eb5424" stroke-width="1.5"/>
+    <text x="38" y="254">GET /clients</text>
+    <rect x="320" y="40" width="270" height="240" rx="16" fill="#fbefff" stroke="#8250df" stroke-width="2"/>
+    <text x="342" y="72">auth0-axi</text>
+    <rect x="670" y="40" width="210" height="110" rx="12" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.5"/>
+    <text x="688" y="70">causes + reasons</text>
+    <rect x="670" y="186" width="210" height="94" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1.5"/>
+    <text x="688" y="216">AI agent</text>
+  </g>
+  <g font-size="12.5" fill="#57606a">
+    <text x="38" y="79">every event in a window, paged</text>
+    <text x="38" y="177">why an Action denied a login</text>
+    <text x="38" y="275">callbacks vs web origins</text>
+    <text x="342" y="102">• GET only, one request at a time</text>
+    <text x="342" y="126">• token cached (M2M quota)</text>
+    <text x="342" y="150">• failures grouped by cause</text>
+    <text x="342" y="174">• routine silent auth set apart</text>
+    <text x="342" y="198">• Action's own reason inline</text>
+    <text x="342" y="222">• allowlisted fields only:</text>
+    <text x="356" y="242">no emails, IPs, user agents</text>
+    <text x="342" y="266">• users as u-&lt;hash&gt;</text>
+    <text x="688" y="94">a few TOON rows</text>
+    <text x="688" y="114">"EnrichProfile: lookup timeout</text>
+    <text x="688" y="132">after 10s (ran 10.5s)"</text>
+    <text x="688" y="240">answers in one or two calls</text>
+    <text x="688" y="260">instead of paging raw JSON</text>
+  </g>
+  <g stroke="#8c959f" stroke-width="1.6" fill="none">
+    <path d="M240,61 L318,120" marker-end="url(#arrow)"/>
+    <path d="M240,159 L318,159" marker-end="url(#arrow)"/>
+    <path d="M240,257 L318,200" marker-end="url(#arrow)"/>
+    <path d="M590,110 L668,95" marker-end="url(#arrow)"/>
+    <path d="M775,150 L775,184" marker-end="url(#arrow)"/>
+  </g>
+</svg>

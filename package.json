@@ -1,0 +1,59 @@
+{
+  "name": "auth0-axi",
+  "version": "0.1.0",
+  "description": "AXI CLI for Auth0: failed logins grouped by cause with the Action's reason inline, one login's story, and callback vs web-origin gaps. Read-only, personal data never printed, token-efficient TOON",
+  "type": "module",
+  "license": "MIT",
+  "author": "Or Rubin",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/orubin/auth0-axi.git"
+  },
+  "keywords": [
+    "auth0",
+    "logs",
+    "actions",
+    "login",
+    "oauth",
+    "axi",
+    "toon",
+    "agent",
+    "cli",
+    "claude-code"
+  ],
+  "bin": {
+    "auth0-axi": "./dist/bin/auth0-axi.js"
+  },
+  "files": [
+    "dist",
+    "plugin",
+    "skills/auth0-axi",
+    ".claude-plugin",
+    "LICENSE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p . && chmod +x dist/bin/auth0-axi.js",
+    "build:skill": "tsx scripts/build-skill.ts",
+    "build:plugin": "node scripts/build-plugin.mjs",
+    "test": "npm run build && vitest run",
+    "dev": "tsx src/bin/auth0-axi.ts",
+    "check": "npm run build && npm run skill:check && node scripts/build-plugin.mjs --check && vitest run",
+    "skill:check": "tsx scripts/build-skill.ts --check",
+    "prepublishOnly": "npm run check"
+  },
+  "dependencies": {
+    "axi-sdk-js": "^0.1.14"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  }
+}
